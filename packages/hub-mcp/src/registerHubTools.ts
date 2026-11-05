@@ -2,7 +2,10 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { generateText } from 'ai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { loadWorkspaceSnapshot } from '../../../src/lib/server/workspaceLoad';
+import {
+  loadWorkspaceCatalogs,
+  loadWorkspaceSnapshot,
+} from '../../../src/lib/server/workspaceLoad';
 import {
   createNoteAdmin,
   deleteNoteAdmin,
@@ -248,9 +251,11 @@ export function registerHubTools(server: McpServer): void {
     },
     async () => {
       try {
-        const { workspace } = await loadHubWorkspace();
+        const caller = await resolveCaller();
+        requireRead(caller);
+        const catalogs = await loadWorkspaceCatalogs();
         return okResult({
-          products: workspace.products.map((p) => ({
+          products: catalogs.products.map((p) => ({
             id: p.id,
             name: p.name,
             version: p.version,
@@ -1045,7 +1050,8 @@ export function registerHubTools(server: McpServer): void {
     },
     async ({ text, customerName, context }) => {
       try {
-        await loadHubWorkspace();
+        const caller = await resolveCaller();
+        requireRead(caller);
         const prompt = [
           'You are a Sales Engineer assistant for Sitecore customer engagement.',
           'Summarize the following for CRM/hub notes: key priorities, dates, stakeholders, desired outcomes, risks, and suggested next steps.',

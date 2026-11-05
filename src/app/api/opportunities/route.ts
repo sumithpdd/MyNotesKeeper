@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   getAllOpportunitiesAdmin,
+  getOpportunitiesByCustomerAdmin,
   getOpportunityByIdAdmin,
   createOpportunityAdmin,
   updateOpportunityAdmin,
@@ -27,9 +28,7 @@ export async function GET(request: NextRequest) {
       const opportunity = await getOpportunityByIdAdmin(opportunityId);
       return NextResponse.json({ success: true, data: opportunity });
     } else if (customerId) {
-      // Get opportunities for specific customer
-      const allOpportunities = await getAllOpportunitiesAdmin();
-      const customerOpportunities = allOpportunities.filter(o => o.customerId === customerId);
+      const customerOpportunities = await getOpportunitiesByCustomerAdmin(customerId);
       return NextResponse.json({ success: true, data: customerOpportunities });
     } else {
       const opportunities = await getAllOpportunitiesAdmin();

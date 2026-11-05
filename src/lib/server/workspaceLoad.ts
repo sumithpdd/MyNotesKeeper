@@ -20,6 +20,11 @@ import type { EngagementTask, TaskCategory } from '@/types/task';
 import { enrichCustomersFromIndexes, type ResolverIndexes } from '@/lib/contactResolverIndexes';
 import { requireAdminFirestore } from '@/lib/server/adminFirestore';
 import { engagementTaskFromDoc } from '@/lib/server/tasksAdmin';
+import {
+  getCachedWorkspace,
+  setCachedWorkspace,
+  workspaceCacheKey,
+} from '@/lib/server/workspaceCache';
 
 function toDate(ts: unknown): Date {
   if (!ts) return new Date();
@@ -136,6 +141,91 @@ function taskOwned(t: EngagementTask, uid: string, email: string | null): boolea
   return createdBy === uid;
 }
 
+type CatalogPack = {
+  products: Product[];
+  partners: Partner[];
+  martechTools: MartechTool[];
+  taskCategories: TaskCategory[];
+};
+
+const CATALOG_TTL_MS = 5 * 60 * 1000;
+let catalogPack: { at: number; value: CatalogPack } | null = null;
+let catalogSeedAttempted = false;
+
+async function loadCatalogPack(db: Firestore): Promise<CatalogPack> {
+  if (catalogPack && Date.now() - catalogPack.at < CATALOG_TTL_MS) return catalogPack.value;
+  if (!catalogSeedAttempted) {
+    await seedTaskCategoriesIfEmpty(db);
+    await ensureAccountPlanningCategories(db);
+    await seedMartechIfEmpty(db);
+    catalogSeedAttempted = true;
+  }
+  const [productsSnap, partnersSnap, martechSnap, taskCatSnap] = await Promise.all([
+    db.collection('products').orderBy('name').get(),
+    db.collection('partners').orderBy('name').get(),
+    db.collection('martechTools').orderBy('name').get(),
+    db.collection('taskCategories').orderBy('sortOrder', 'asc').get(),
+  ]);
+  const products: Product[] = productsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Product);
+  const partners: Partner[] = partnersSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Partner);
+  const martechTools = martechSnap.docs.map((d) => {
+    const raw = d.data();
+    return {
+      id: d.id,
+      ...raw,
+      createdAt: raw.createdAt ? toDate(raw.createdAt) : undefined,
+      updatedAt: raw.updatedAt ? toDate(raw.updatedAt) : undefined,
+    } as unknown as MartechTool;
+  });
+  const taskCategories: TaskCategory[] = taskCatSnap.docs.map((d) => {
+    const raw = d.data();
+    return {
+      id: d.id,
+      name: String(raw.name ?? ''),
+      color: raw.color ? String(raw.color) : undefined,
+      sortOrder: typeof raw.sortOrder === 'number' ? raw.sortOrder : 0,
+      createdAt: toDate(raw.createdAt),
+      updatedAt: toDate(raw.updatedAt),
+    } as TaskCategory;
+  });
+  const value = { products, partners, martechTools, taskCategories };
+  catalogPack = { at: Date.now(), value };
+  return value;
+}
+
+export async function loadWorkspaceCatalogs() {
+  const db = requireAdminFirestore();
+  return loadCatalogPack(db);
+}
+
+async function loadOwnedTasks(
+  db: Firestore,
+  uid: string,
+  email: string | null,
+): Promise<EngagementTask[]> {
+  const jobs: Promise<QuerySnapshot>[] = [
+    db.collection('engagementTasks').where('ownerUid', '==', uid).get(),
+    db.collection('engagementTasks').where('createdBy', '==', uid).get(),
+  ];
+  if (email) jobs.push(db.collection('engagementTasks').where('createdBy', '==', email).get());
+  const snaps = await Promise.all(jobs);
+  const byId = new Map<string, EngagementTask>();
+  for (const snap of snaps) {
+    snap.docs.forEach((doc) => {
+      const parsed = engagementTaskFromDoc(doc.id, doc.data() as DocumentData);
+      if (taskOwned(parsed, uid, email)) byId.set(doc.id, parsed);
+    });
+  }
+  const tasks = [...byId.values()];
+  tasks.sort((a, b) => {
+    const sb = (s: EngagementTask) =>
+      s.status === 'todo' ? 0 : s.status === 'in_progress' ? 1 : s.status === 'done' ? 2 : 3;
+    if (sb(a) !== sb(b)) return sb(a) - sb(b);
+    return a.order - b.order;
+  });
+  return tasks;
+}
+
 /**
  * Canonical snapshot loader (Admin Firestore).
  *
@@ -151,13 +241,28 @@ export async function loadWorkspaceSnapshot(params: {
   email: string | null;
   /** Deep-link account id — always include this customer if the doc exists. */
   includeCustomerId?: string | null;
+  /** Bypass the 45s in-process cache (after a write that must be visible immediately). */
+  skipCache?: boolean;
+}) {
+  const cacheKey = workspaceCacheKey(params.uid, params.includeCustomerId);
+  if (!params.skipCache) {
+    const cached = getCachedWorkspace<Awaited<ReturnType<typeof loadWorkspaceSnapshotFromStore>>>(
+      cacheKey,
+    );
+    if (cached) return cached;
+  }
+  const snapshot = await loadWorkspaceSnapshotFromStore(params);
+  setCachedWorkspace(cacheKey, snapshot);
+  return snapshot;
+}
+
+async function loadWorkspaceSnapshotFromStore(params: {
+  uid: string;
+  email: string | null;
+  includeCustomerId?: string | null;
 }) {
   const db = requireAdminFirestore();
   const { uid, email, includeCustomerId } = params;
-
-  await seedTaskCategoriesIfEmpty(db);
-  await ensureAccountPlanningCategories(db);
-  await seedMartechIfEmpty(db);
 
   const customerScopeMine = process.env.HUB_WORKSPACE_CUSTOMER_SCOPE?.trim().toLowerCase() === 'mine';
 
@@ -169,6 +274,7 @@ export async function loadWorkspaceSnapshot(params: {
   }
 
   let customerDocMap: Map<string, DocumentSnapshot>;
+  let mineOwnOppSnaps: QuerySnapshot[] | null = null;
   if (customerScopeMine) {
     const jobs: Promise<QuerySnapshot>[] = [db.collection('customers').where('createdBy', '==', uid).get()];
     if (email) jobs.push(db.collection('customers').where('createdBy', '==', email).get());
@@ -193,6 +299,7 @@ export async function loadWorkspaceSnapshot(params: {
     ];
     if (email) oppJobs.push(db.collection('opportunities').where('createdBy', '==', email).get());
     const oppSnaps = await Promise.all(oppJobs);
+    mineOwnOppSnaps = oppSnaps;
     for (const snap of oppSnaps) {
       snap.docs.forEach((d) => {
         const cid = d.data().customerId;
@@ -295,13 +402,8 @@ export async function loadWorkspaceSnapshot(params: {
     oSnap.docs.forEach((doc) => addOpp(mapOpp(doc.id, doc.data())));
   }
 
-  if (customerIds.length > 0) {
-    const ownOppJobs: Promise<QuerySnapshot>[] = [
-      db.collection('opportunities').where('createdBy', '==', uid).get(),
-    ];
-    if (email) ownOppJobs.push(db.collection('opportunities').where('createdBy', '==', email).get());
-    const ownSnaps = await Promise.all(ownOppJobs);
-    for (const ownSnap of ownSnaps) {
+  if (mineOwnOppSnaps) {
+    for (const ownSnap of mineOwnOppSnaps) {
       ownSnap.docs.forEach((doc) => addOpp(mapOpp(doc.id, doc.data())));
     }
   }
@@ -332,42 +434,7 @@ export async function loadWorkspaceSnapshot(params: {
     );
   }
 
-  /** Global catalogs (organisation-wide catalogue — normalised FKs on customers/tasks) */
-  const [productsSnap, partnersSnap, martechSnap, taskCatSnap] = await Promise.all([
-    db.collection('products').orderBy('name').get(),
-    db.collection('partners').orderBy('name').get(),
-    db.collection('martechTools').orderBy('name').get(),
-    db.collection('taskCategories').orderBy('sortOrder', 'asc').get(),
-  ]);
-
-  const products: Product[] = productsSnap.docs.map(
-    (d) => ({ id: d.id, ...d.data() }) as Product,
-  );
-  const partners: Partner[] = partnersSnap.docs.map(
-    (d) => ({ id: d.id, ...d.data() }) as Partner,
-  );
-
-  const martechTools = martechSnap.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: d.id,
-      ...raw,
-      createdAt: raw.createdAt ? toDate(raw.createdAt) : undefined,
-      updatedAt: raw.updatedAt ? toDate(raw.updatedAt) : undefined,
-    } as unknown as MartechTool;
-  });
-
-  const taskCategories: TaskCategory[] = taskCatSnap.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: d.id,
-      name: String(raw.name ?? ''),
-      color: raw.color ? String(raw.color) : undefined,
-      sortOrder: typeof raw.sortOrder === 'number' ? raw.sortOrder : 0,
-      createdAt: toDate(raw.createdAt),
-      updatedAt: toDate(raw.updatedAt),
-    } as TaskCategory;
-  });
+  const { products, partners, martechTools, taskCategories } = await loadCatalogPack(db);
 
   const productsById = new Map(products.map((p) => [p.id, p]));
   const partnersById = new Map(partners.map((p) => [p.id, p]));
@@ -432,19 +499,7 @@ export async function loadWorkspaceSnapshot(params: {
     (a.name || '').localeCompare(b.name || ''),
   );
 
-  /** Engagement tasks (tenant-filtered; uses ownerUid once backfilled — legacy compares createdBy/email) */
-  const taskSnap = await db.collection('engagementTasks').get();
-  const tasks: EngagementTask[] = [];
-  taskSnap.docs.forEach((doc) => {
-    const parsed = engagementTaskFromDoc(doc.id, doc.data() as DocumentData);
-    if (taskOwned(parsed, uid, email)) tasks.push(parsed);
-  });
-  tasks.sort((a, b) => {
-    const sb = (s: EngagementTask) =>
-      s.status === 'todo' ? 0 : s.status === 'in_progress' ? 1 : s.status === 'done' ? 2 : 3;
-    if (sb(a) !== sb(b)) return sb(a) - sb(b);
-    return a.order - b.order;
-  });
+  const tasks = await loadOwnedTasks(db, uid, email);
 
   return {
     customers: customersEnriched,

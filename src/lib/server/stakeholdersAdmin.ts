@@ -11,13 +11,6 @@ const CUSTOMER_CONTACTS = 'customerContacts';
 const INTERNAL_CONTACTS = 'internalContacts';
 const PARTNERS = 'partners';
 
-function norm(s: string): string {
-  return String(s || '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 async function findByEmailOrName<T extends { name?: string; email?: string }>(
   collection: string,
   name: string,
@@ -30,12 +23,10 @@ async function findByEmailOrName<T extends { name?: string; email?: string }>(
     const q = await col.where('email', '==', em).limit(1).get();
     if (!q.empty) return { id: q.docs[0].id, data: q.docs[0].data() as T };
   }
-  const snap = await col.get();
-  const n = norm(name);
-  for (const d of snap.docs) {
-    if (norm(String(d.data().name || '')) === n) {
-      return { id: d.id, data: d.data() as T };
-    }
+  const trimmed = name.trim();
+  if (trimmed) {
+    const byName = await col.where('name', '==', trimmed).limit(1).get();
+    if (!byName.empty) return { id: byName.docs[0].id, data: byName.docs[0].data() as T };
   }
   return null;
 }
@@ -99,9 +90,9 @@ export async function upsertCustomerContactAdmin(
 
 export async function upsertPartnerAdmin(input: Omit<Partner, 'id'>): Promise<string> {
   const db = requireAdminFirestore();
-  const n = norm(input.name);
-  const snap = await db.collection(PARTNERS).get();
-  const hit = snap.docs.find((d) => norm(String(d.data().name || '')) === n);
+  const trimmed = input.name.trim();
+  const byName = await db.collection(PARTNERS).where('name', '==', trimmed).limit(1).get();
+  const hit = byName.empty ? undefined : byName.docs[0];
   const payload = stripUndefined({
     name: input.name.trim(),
     type: input.type?.trim() || 'Implementation Partner',

@@ -2,6 +2,7 @@ import 'server-only';
 import type { DocumentData } from 'firebase-admin/firestore';
 import { randomUUID } from 'crypto';
 import { requireAdminFirestore } from '@/lib/server/adminFirestore';
+import { invalidateWorkspaceCache } from '@/lib/server/workspaceCache';
 import { toDate, toDateOrUndefined, tsFrom, stripUndefined } from '@/lib/server/adminConvert';
 import type {
   Opportunity,
@@ -97,6 +98,7 @@ export async function createOpportunityAdmin(
     updatedAt: now,
   };
   const ref = await db.collection(COLLECTION).add(toFirestore(opportunityData));
+  invalidateWorkspaceCache();
   return { ...opportunityData, id: ref.id } as Opportunity;
 }
 
@@ -107,6 +109,7 @@ export async function updateOpportunityAdmin(data: UpdateOpportunityData): Promi
     .collection(COLLECTION)
     .doc(id)
     .update(toFirestore({ ...updateData, updatedAt: new Date() }));
+  invalidateWorkspaceCache();
 }
 
 export async function changeStageAdmin(
@@ -143,11 +146,13 @@ export async function changeStageAdmin(
       updatedAt: now,
     }),
   );
+  invalidateWorkspaceCache();
 }
 
 export async function deleteOpportunityAdmin(id: string): Promise<void> {
   const db = requireAdminFirestore();
   await db.collection(COLLECTION).doc(id).delete();
+  invalidateWorkspaceCache();
 }
 
 export async function deleteOpportunitiesByCustomerAdmin(customerId: string): Promise<void> {

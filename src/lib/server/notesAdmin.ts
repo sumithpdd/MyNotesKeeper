@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DocumentData } from 'firebase-admin/firestore';
 import { requireAdminFirestore } from '@/lib/server/adminFirestore';
+import { invalidateWorkspaceCache } from '@/lib/server/workspaceCache';
 import { toDate, tsFrom, stripUndefined } from '@/lib/server/adminConvert';
 import type {
   CustomerNote,
@@ -60,6 +61,7 @@ export async function createNoteAdmin(
       updatedAt: tsFrom(now),
     }),
   );
+  invalidateWorkspaceCache(userId);
   return ref.id;
 }
 
@@ -83,11 +85,13 @@ export async function updateNoteAdmin(
   };
   if (updateData.noteDate) payload.noteDate = tsFrom(updateData.noteDate);
   await ref.update(stripUndefined(payload));
+  invalidateWorkspaceCache(userId);
 }
 
 export async function deleteNoteAdmin(noteId: string): Promise<void> {
   const db = requireAdminFirestore();
   await db.collection(COLLECTION).doc(noteId).delete();
+  invalidateWorkspaceCache();
 }
 
 /** True when the note exists — lets callers fall back to create on a stale id. */

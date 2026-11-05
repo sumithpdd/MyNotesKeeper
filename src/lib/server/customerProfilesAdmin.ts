@@ -1,6 +1,7 @@
 import 'server-only';
 import { Timestamp } from 'firebase-admin/firestore';
 import { requireAdminFirestore } from '@/lib/server/adminFirestore';
+import { invalidateWorkspaceCache } from '@/lib/server/workspaceCache';
 import type { CreateCustomerProfileData, CustomerProfile } from '@/types';
 
 const COLLECTION = 'customerProfiles';
@@ -66,6 +67,7 @@ export async function mergeCustomerProfileByCustomerIdAdmin(
   if (!existing.empty) {
     const ref = existing.docs[0].ref;
     await ref.set(payload, { merge: true });
+    invalidateWorkspaceCache(userId);
     return { profileId: ref.id, created: false };
   }
 
@@ -103,5 +105,6 @@ export async function mergeCustomerProfileByCustomerIdAdmin(
     ...payload,
   };
   const ref = await db.collection(COLLECTION).add(seed);
+  invalidateWorkspaceCache(userId);
   return { profileId: ref.id, created: true };
 }

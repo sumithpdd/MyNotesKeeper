@@ -1,5 +1,6 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { requireAdminFirestore } from '@/lib/server/adminFirestore';
+import { invalidateWorkspaceCache } from '@/lib/server/workspaceCache';
 import type { CreateCustomerData, Customer } from '@/types';
 
 const COLLECTION = 'customers';
@@ -69,6 +70,7 @@ export async function createCustomerAdmin(data: CreateCustomerData, userId: stri
   payload.createdAt = now;
   payload.updatedAt = now;
   const ref = await db.collection(COLLECTION).add(dropUndefined(payload));
+  invalidateWorkspaceCache(userId);
   return ref.id;
 }
 
@@ -92,11 +94,13 @@ export async function updateCustomerAdmin(
   }
 
   await ref.update(dropUndefined(payload));
+  invalidateWorkspaceCache(userId);
 }
 
 export async function deleteCustomerAdmin(customerId: string): Promise<void> {
   const db = requireAdminFirestore();
   await db.collection(COLLECTION).doc(customerId).delete();
+  invalidateWorkspaceCache();
 }
 
 /** Same shape as legacy `customerService.getAllCustomers()` but via Admin (works in Route Handlers). */

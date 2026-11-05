@@ -9,6 +9,7 @@ import type {
   TaskCategory,
 } from '@/types/task';
 import { requireAdminFirestore } from '@/lib/server/adminFirestore';
+import { invalidateWorkspaceCache } from '@/lib/server/workspaceCache';
 import { categoryIdsFromTaskFields, type TaskCategoryPayload } from '@/lib/taskCategoryIds';
 import { parseTaskLinks, taskLinksFirestorePayload } from '@/lib/taskLinks';
 
@@ -173,10 +174,7 @@ export async function createEngagementTaskAdmin(
   if (categoryIds.length === 0) {
     throw new Error('At least one category is required');
   }
-  const all = await db.collection(COLLECTION).get();
-  const tasks = all.docs.map((d) => engagementTaskFromDoc(d.id, d.data()));
-  const inStatus = tasks.filter((t) => t.status === status);
-  const order = data.order ?? (inStatus.length ? Math.max(0, ...inStatus.map((t) => t.order)) + 1 : 0);
+  const order = data.order ?? Date.now();
 
   const task: EngagementTask = {
     id: '',
@@ -207,6 +205,7 @@ export async function createEngagementTaskAdmin(
 
   const docData = { ...taskToFirestore({ ...task, id: 'temp' }), ownerUid };
   const ref = await db.collection(COLLECTION).add(docData);
+  invalidateWorkspaceCache(ownerUid);
   return { ...task, id: ref.id };
 }
 
@@ -214,6 +213,7 @@ export async function updateEngagementTaskAdmin(task: EngagementTask, uid: strin
   await assertTaskWritable(task.id, uid, email);
   const db = requireAdminFirestore();
   await db.collection(COLLECTION).doc(task.id).update(taskToFirestore(task));
+  invalidateWorkspaceCache(uid);
 }
 
 /** Partial update for MCP / automation (status, dates, categories, title, description). */
@@ -255,6 +255,7 @@ export async function patchEngagementTaskAdmin(
     updatedAt: new Date(),
   };
   await db.collection(COLLECTION).doc(taskId).update(taskToFirestore(next));
+  invalidateWorkspaceCache(uid);
 }
 
 export async function updateEngagementTasksBatchAdmin(
@@ -270,12 +271,14 @@ export async function updateEngagementTasksBatchAdmin(
     batch.update(db.collection(COLLECTION).doc(t.id), taskToFirestore(t) as Record<string, unknown>);
   }
   await batch.commit();
+  invalidateWorkspaceCache(uid);
 }
 
 export async function deleteEngagementTaskAdmin(id: string, uid: string, email: string | null) {
   await assertTaskWritable(id, uid, email);
   const db = requireAdminFirestore();
   await db.collection(COLLECTION).doc(id).delete();
+  invalidateWorkspaceCache(uid);
 }
 
 const TASK_CAT_COLLECTION = 'taskCategories';
