@@ -5,7 +5,7 @@ export interface NoteNextStep {
   id: string;
   label: string;
   done: boolean;
-  /** e.g. John, Sumith, AE, SC */
+  /** e.g. AE, SC, or an internal first name */
   owner?: string;
 }
 

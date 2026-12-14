@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Upsert canonical product rows into Firestore `products`.
- * Rows match `dummyProducts` in data/dummyData.ts (base name + version; UI formats e.g. "XP v10.1").
- * When editing the catalogue, update BOTH files.
+ * Rows match `dummyProducts` in `src/data/seed.ts` (base name + version; UI formats e.g. "XP v10.1").
+ * When editing the catalogue, update that seed list too.
  *
  * Default: dry run (prints planned creates/updates, no writes).
  * Writes require APPLY=1.

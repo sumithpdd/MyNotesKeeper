@@ -104,7 +104,7 @@ export function AboutCompanySection({ customer, onSave }: AboutCompanySectionPro
       <input
         value={focus}
         onChange={(e) => setFocus(e.target.value)}
-        placeholder="Optional research focus (e.g. UK camping market 2026, AI search vs Pitchup)"
+        placeholder="Optional research focus (e.g. UK retail 2026, AI search vs competitors)"
         className="w-full mb-3 px-3 py-2 text-sm border border-gray-200 rounded-lg text-gray-900"
       />
 

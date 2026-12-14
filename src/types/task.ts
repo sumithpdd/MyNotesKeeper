@@ -43,7 +43,7 @@ export interface EngagementTask {
   description?: string;
   /** Task type labels from `taskCategories` — order preserved; UI shows one or many. */
   categoryIds: string[];
-  /** Optional link to an opportunity (e.g. demo prep for BUPA opp) */
+  /** Optional link to an opportunity (e.g. demo prep for an account opp) */
   opportunityId?: string | null;
   /** Set for account-scoped work; also denormalized when linked to an opportunity */
   customerId?: string | null;

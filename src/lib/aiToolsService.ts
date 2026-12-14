@@ -227,7 +227,7 @@ function buildTools(executors: Partial<ToolExecutor>) {
       description:
         'Full engagement status for ONE account: SE involvement and confidence, latest note, open engagement tasks, and opportunities with stage, value and fiscal period. Use for "where are we with X", "status of X", "what is happening on X", "how is X doing".',
       inputSchema: z.object({
-        customerName: z.string().describe('The account name, e.g. "Greene King"'),
+        customerName: z.string().describe('The account name, e.g. "Acme Holidays"'),
       }),
       execute: (args) => safeExec('account_status', args, executors.account_status),
     }),
@@ -367,7 +367,7 @@ function buildTools(executors: Partial<ToolExecutor>) {
       inputSchema: z.object({
         customerName: z
           .string()
-          .describe('The customer name to look up (e.g. "British Heart Foundation")'),
+          .describe('The customer name to look up (e.g. "Acme Holidays")'),
       }),
       execute: (args) => safeExec('lookup_customer', args, executors.lookup_customer),
     }),

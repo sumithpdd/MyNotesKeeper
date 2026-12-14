@@ -75,7 +75,7 @@ flowchart LR
 
 ### E. Task execution flow (board + timeline)
 
-This is the default operating loop for active accounts like BUPA:
+This is the default operating loop for active accounts:
 
 ```mermaid
 flowchart TD

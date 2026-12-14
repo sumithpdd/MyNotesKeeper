@@ -1,6 +1,3 @@
-import '@testing-library/jest-dom';
-
-// Mock Next.js router
 jest.mock('next/router', () => ({
   useRouter() {
     return {
@@ -23,7 +20,6 @@ jest.mock('next/router', () => ({
   },
 }));
 
-// Mock Firebase
 jest.mock('firebase/app', () => ({
   initializeApp: jest.fn(),
 }));
@@ -37,17 +33,4 @@ jest.mock('firebase/firestore', () => ({
   addDoc: jest.fn(),
   updateDoc: jest.fn(),
   deleteDoc: jest.fn(),
-}));
-
-// Mock Google Generative AI
-jest.mock('@google/generative-ai', () => ({
-  GoogleGenerativeAI: jest.fn().mockImplementation(() => ({
-    getGenerativeModel: jest.fn().mockReturnValue({
-      generateContent: jest.fn().mockResolvedValue({
-        response: {
-          text: jest.fn().mockReturnValue('Generated content'),
-        },
-      }),
-    }),
-  })),
 }));

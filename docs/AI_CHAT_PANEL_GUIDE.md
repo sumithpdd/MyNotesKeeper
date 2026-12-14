@@ -30,7 +30,7 @@ Beyond data entry, the assistant answers status questions from live hub data. Ev
 
 | Ask | Backed by |
 |-----|-----------|
-| "Where are we with Greene King?" | `account_status` |
+| "Where are we with Acme Holidays?" | `account_status` |
 | "Which deals are in Discover?" / "What's closing in Q1?" | `list_opportunities` |
 | "What's on my plate this week?" | `list_tasks` |
 | "Which accounts are red?" | `list_notes` |

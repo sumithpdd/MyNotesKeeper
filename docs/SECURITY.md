@@ -9,8 +9,8 @@
 
 - **`singleCustomer.json`** (working copy — copy from **`singleCustomer.example.json`**) — Treat as potentially sensitive (`git rm --cached singleCustomer.json` if tracked).
 
-- **`data/realCustomerData.ts`**, **`data/dummyData.ts`**, **`data/Customer*`** — Local/demo datasets (**gitignored**); do not add real-roster dumps to Git.
-- **`scripts/*.local.*`** / **`scripts/*.local`** — Local admin/seed scripts that may contain real customer links/emails (intentionally gitignored).
+- **`data/realCustomerData.ts`**, **`data/dummyData.ts`**, **`data/Customer*`** — Do not recreate. Gitignored; never add real-roster dumps.
+- **`scripts/*.local.*`** / **`scripts/*.local`** — Do not store customer-specific seed/admin scripts in the repo. Gitignored. `publishVercelEnv.local.js` is env-only (no account data).
 
 - **`backups/`** — Database backups may contain sensitive data
 

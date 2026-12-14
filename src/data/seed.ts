@@ -6,8 +6,7 @@ import { Product, CustomerContact, InternalContact, Partner } from '@/types';
  * Used to populate option lists in `CustomerForm`, `OpportunityForm`, and
  * `forms/ProductForm` when the user has no real data yet. Contains only
  * placeholder names, `@example.com` emails, and `www.example.com` URLs —
- * never real customer PII. Real datasets live in the gitignored
- * `data/dummyData.ts` and `data/realCustomerData.ts`.
+ * never real customer or user PII.
  */
 
 export const dummyProducts: Product[] = [

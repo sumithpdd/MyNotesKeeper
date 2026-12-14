@@ -145,9 +145,10 @@ export default function McpTokensPage() {
         if (!json.success || typeof json.token !== 'string' || !json.token) {
           throw new Error(json.error || 'Could not show token');
         }
-        secret = json.token;
+        const token: string = json.token;
+        secret = token;
         try {
-          sessionStorage.setItem(`mcpToken:${id}`, json.token);
+          sessionStorage.setItem(`mcpToken:${id}`, token);
         } catch {
           /* ignore */
         }

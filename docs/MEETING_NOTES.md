@@ -8,7 +8,7 @@ Defined in code as `MEETING_NOTE_OTHER_FIELDS` (`src/domain/engagement-hub/meeti
 
 | Key | Purpose |
 |-----|---------|
-| `meetingId` | Stable idempotency key for imports (e.g. `john-fallo-ae-review-2026-05-06`) |
+| `meetingId` | Stable idempotency key for imports (e.g. `ae-review-2026-05-06`) |
 | `meetingType` | e.g. `account_review`, `discovery`, `workshop` |
 | `ideasExecution` | **Ideas & execution** — backlog for the next planning cycle (shown in **NoteForm**) |
 | `accountStatus` | Short account snapshot (e.g. *Active — RFP + hosting*) |
@@ -17,11 +17,7 @@ Defined in code as `MEETING_NOTE_OTHER_FIELDS` (`src/domain/engagement-hub/meeti
 
 Additional ad-hoc keys (presentation dates, participants JSON, etc.) are allowed.
 
-Example import:
-
-```bash
-node scripts/seedJohnFallonCatchup20260522.local.js you@company.com --apply
-```
+Do not commit import scripts that contain real account names, people, or emails.
 
 ## UI
 
@@ -32,13 +28,7 @@ The note editor (**NoteForm**) includes:
 
 ## Data loading
 
-Operational seeding with real stakeholder emails belongs in **gitignored** scripts (`scripts/*.local.*`). Example:
-
-```bash
-node scripts/seedJohnFalloAccountReview.local.js you@company.com --apply
-```
-
-Always review dry-run output before `--apply`. See [SECURITY.md](SECURITY.md).
+Keep real stakeholder emails and account dumps **out of git**. Hub data lives in Firestore, not in source. See [SECURITY.md](SECURITY.md).
 
 ## Related
 

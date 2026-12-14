@@ -70,7 +70,7 @@ Revoke tokens anytime on `/mcp`.
 
 ## Claude (step-by-step)
 
-**[MCP_CLAUDE.md](MCP_CLAUDE.md)** — Desktop + claude.ai connector, project instructions, Camping & Caravanning Club example prompts.
+**[MCP_CLAUDE.md](MCP_CLAUDE.md)** — Desktop + claude.ai connector, project instructions, and generic example prompts.
 
 ## Related
 

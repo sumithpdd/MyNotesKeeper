@@ -9,7 +9,8 @@ import {
   query, 
   where,
   orderBy,
-  Timestamp 
+  Timestamp,
+  type DocumentData,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { Opportunity, CreateOpportunityData, UpdateOpportunityData, OpportunityStage } from '@/types';
@@ -17,37 +18,48 @@ import { Opportunity, CreateOpportunityData, UpdateOpportunityData, OpportunityS
 const COLLECTION_NAME = 'opportunities';
 
 // Convert Firestore data to Opportunity
-const convertToOpportunity = (id: string, data: any): Opportunity => {
+function toDate(value: unknown): Date | undefined {
+  if (!value) return undefined;
+  if (value instanceof Date) return value;
+  if (typeof value === 'object' && value !== null && 'toDate' in value && typeof (value as { toDate: () => Date }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate();
+  }
+  const d = new Date(value as string | number);
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
+const convertToOpportunity = (id: string, data: DocumentData): Opportunity => {
+  const history = Array.isArray(data.stageHistory) ? data.stageHistory : [];
   return {
     ...data,
     id,
-    createdAt: data.createdAt?.toDate() || new Date(),
-    updatedAt: data.updatedAt?.toDate() || new Date(),
-    expectedCloseDate: data.expectedCloseDate?.toDate(),
-    actualCloseDate: data.actualCloseDate?.toDate(),
-    stageHistory: (data.stageHistory || []).map((entry: any) => ({
+    createdAt: toDate(data.createdAt) || new Date(),
+    updatedAt: toDate(data.updatedAt) || new Date(),
+    expectedCloseDate: toDate(data.expectedCloseDate),
+    actualCloseDate: toDate(data.actualCloseDate),
+    stageHistory: history.map((entry: DocumentData) => ({
       ...entry,
-      changedAt: entry.changedAt?.toDate() || new Date(),
+      changedAt: toDate(entry.changedAt) || new Date(),
     })),
   } as Opportunity;
 };
 
-// Convert dates to Firestore timestamps
-const convertToFirestore = (data: any) => {
-  const result: any = { ...data };
-  
-  if (data.createdAt) result.createdAt = Timestamp.fromDate(new Date(data.createdAt));
-  if (data.updatedAt) result.updatedAt = Timestamp.fromDate(new Date(data.updatedAt));
-  if (data.expectedCloseDate) result.expectedCloseDate = Timestamp.fromDate(new Date(data.expectedCloseDate));
-  if (data.actualCloseDate) result.actualCloseDate = Timestamp.fromDate(new Date(data.actualCloseDate));
-  
-  if (data.stageHistory) {
-    result.stageHistory = data.stageHistory.map((entry: any) => ({
+const convertToFirestore = (data: object) => {
+  const src = data as Record<string, unknown>;
+  const result: Record<string, unknown> = { ...src };
+
+  if (src.createdAt) result.createdAt = Timestamp.fromDate(new Date(src.createdAt as Date | string | number));
+  if (src.updatedAt) result.updatedAt = Timestamp.fromDate(new Date(src.updatedAt as Date | string | number));
+  if (src.expectedCloseDate) result.expectedCloseDate = Timestamp.fromDate(new Date(src.expectedCloseDate as Date | string | number));
+  if (src.actualCloseDate) result.actualCloseDate = Timestamp.fromDate(new Date(src.actualCloseDate as Date | string | number));
+
+  if (Array.isArray(src.stageHistory)) {
+    result.stageHistory = src.stageHistory.map((entry: DocumentData) => ({
       ...entry,
-      changedAt: Timestamp.fromDate(new Date(entry.changedAt)),
+      changedAt: Timestamp.fromDate(new Date(entry.changedAt as Date | string | number)),
     }));
   }
-  
+
   return result;
 };
 

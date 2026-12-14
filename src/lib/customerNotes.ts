@@ -112,7 +112,7 @@ export class CustomerNotesService {
         throw new Error(`Cannot update note: Document with id "${id}" does not exist. It may have been deleted.`);
       }
       
-      const docData: Record<string, any> = {
+      const docData: Record<string, unknown> = {
         ...updateData,
         updatedBy: userId,
         updatedAt: Timestamp.fromDate(new Date()),
@@ -124,14 +124,13 @@ export class CustomerNotesService {
       }
 
       await updateDoc(docRef, docData);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error updating note:', error);
-      // If it's already our custom error, just re-throw it
-      if (error.message.includes('does not exist')) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('does not exist')) {
         throw error;
       }
-      // Otherwise wrap it
-      throw new Error(`Failed to update note: ${error.message || 'Unknown error'}`);
+      throw new Error(`Failed to update note: ${message || 'Unknown error'}`);
     }
   }
 

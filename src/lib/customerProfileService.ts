@@ -116,7 +116,7 @@ export class CustomerProfileService {
       }
       const docRef = doc(db, COLLECTION_NAME, id);
       
-      const docData: any = {
+      const docData: Record<string, unknown> = {
         ...updateData,
         updatedBy: userId,
         updatedAt: serverTimestamp(),

@@ -366,9 +366,9 @@ export function TaskFormDrawer({
             <div className="flex-1">
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Title
-                <FieldHint text="Short, action-oriented name — what you will do or deliver (e.g. “BUPA AI demo dry run”). Appears on the board and calendar." />
+                <FieldHint text="Short, action-oriented name — what you will do or deliver (e.g. “Acme AI demo dry run”). Appears on the board and calendar." />
               </label>
-              <input {...form.register('title')} className="input-field w-full" placeholder="e.g. Demo prep — Bupa" />
+              <input {...form.register('title')} className="input-field w-full" placeholder="e.g. Demo prep — Acme" />
               {form.formState.errors.title && (
                 <p className="text-red-600 text-xs mt-1">{form.formState.errors.title.message}</p>
               )}

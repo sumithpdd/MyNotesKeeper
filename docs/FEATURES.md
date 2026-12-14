@@ -271,22 +271,22 @@ Persisted data flows through authenticated APIs (Firestore on the backend), not 
 The assistant answers status questions from live hub data — it never guesses. Every answer is backed by a tool call, and results are scoped to your signed-in account.
 
 **Engagement status**
-- *"Where are we with Greene King?"* — SE involvement and confidence, latest note, open tasks, and every opportunity with stage, value and fiscal period
+- *"Where are we with Acme Holidays?"* — SE involvement and confidence, latest note, open tasks, and every opportunity with stage, value and fiscal period
 - *"Which deals are in Discover?"* / *"What's closing in Q1?"* / *"Which opportunities are older than 400 days?"*
-- *"What's on my plate this week?"* / *"Open tasks for Aston Martin"*
-- *"Which accounts are red?"* / *"What did we discuss with Pinsent Masons?"*
+- *"What's on my plate this week?"* / *"Open tasks for Acme Holidays"*
+- *"Which accounts are red?"* / *"What did we discuss with Northwind Trading?"*
 - *"What needs my attention?"* — stale deals plus accounts with no SE assessment recorded
 
 **Account planning (four pillars)**
-- *"What's my plan for Aston Martin?"* — whitespace, multi-threading, migration and research, with the tasks driving each
-- *"What's the whitespace approach for Greene King?"*
-- *"Who are we multi-threading into at ASOS?"*
+- *"What's my plan for Acme Holidays?"* — whitespace, multi-threading, migration and research, with the tasks driving each
+- *"What's the whitespace approach for Contoso?"*
+- *"Who are we multi-threading into at Northwind Trading?"*
 - *"Which accounts have no whitespace plan?"* / *"Where am I not multi-threaded?"*
 
 Suggested activities come from the pillar's own options — whitespace offers a customer-specific approach, Lunch & Learn or webinar; multi-threading offers drop-ins, knowledge workshops, mini demos or open conversation. Migration planning is restricted to **xM and xP** accounts.
 
 **Industry approach**
-- *"What angle should I take with University of Essex?"* — builds an opinionated point of view from the account's vertical, research topics, business problem, objectives and use cases
+- *"What angle should I take with Contoso University?"* — builds an opinionated point of view from the account's vertical, research topics, business problem, objectives and use cases
 - *"Who could I cover in one Lunch & Learn?"* / *"Who else is on Scrunch?"* — groups accounts sharing a product or vertical, with their AEs, so one session covers several account teams
 
 If the vertical or use cases are blank, the assistant says so and asks rather than inventing an industry narrative.

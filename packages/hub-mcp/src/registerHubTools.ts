@@ -11,7 +11,7 @@ import {
   deleteNoteAdmin,
   updateNoteAdmin,
 } from '../../../src/lib/server/notesAdmin';
-import { updateCustomerAdmin } from '../../../src/lib/server/customersAdmin';
+import { createCustomerAdmin, updateCustomerAdmin } from '../../../src/lib/server/customersAdmin';
 import { getAllInternalContactsAdmin } from '../../../src/lib/server/contactsAdmin';
 import { mergeCustomerProfileByCustomerIdAdmin } from '../../../src/lib/server/customerProfilesAdmin';
 import {
@@ -43,7 +43,9 @@ import {
   accountExecutiveNamesOnCustomer,
   syncAccountExecutiveAssignments,
 } from '../../../src/domain/engagement-hub/accountExecutives';
+import { customerNotFoundMessage } from '../../../src/domain/engagement-hub/customerName';
 import { requireRead, requireWrite, resolveCaller } from './auth';
+import { executeCreateCustomer } from './createCustomer';
 import { errResult, okResult } from './json';
 import { resolveProductIdsFromInput } from './resolveProducts';
 
@@ -53,7 +55,7 @@ function salesforceOpportunityIdFromUrl(url: string | undefined): string | null 
   return m?.[1] ?? null;
 }
 
-/** Match an existing opp by Salesforce URL/id, hub id, or exact name — never a short prefix (that collapsed 4 Pinsent deals into one). */
+/** Match an existing opp by Salesforce URL/id, hub id, or exact name — never a short prefix (that would merge distinct deals). */
 function findOpportunityForUpsert(
   opps: { id: string; opportunityName?: string; crmOpportunityUrl?: string }[],
   input: { opportunityId?: string; opportunityName: string; crmOpportunityUrl?: string },
@@ -165,7 +167,7 @@ async function linkStakeholdersForAccount(input: StakeholderInput) {
   const { caller, workspace } = await loadHubWorkspace();
   requireWrite(caller);
   const match = findCustomerByName(workspace.customers, input.customerName);
-  if (!match) return errResult(`Customer not found: ${input.customerName}`);
+  if (!match) return errResult(customerNotFoundMessage(input.customerName));
 
   const customerContactIds: string[] = [];
   const internalContactIds: string[] = [];
@@ -406,7 +408,7 @@ export function registerHubTools(server: McpServer): void {
         accountExecutive: z
           .string()
           .optional()
-          .describe('Filter by AE name, e.g. John Fallon'),
+          .describe('Filter by AE name, e.g. Jordan Blake'),
         limit: z.number().int().min(1).max(80).optional(),
       },
       annotations: { readOnlyHint: true },
@@ -445,12 +447,80 @@ export function registerHubTools(server: McpServer): void {
   );
 
   server.registerTool(
+    'create_customer',
+    {
+      description:
+        'Create a new customer account. Use before update_customer_account / set_account_stakeholders / add_customer_note / upsert_opportunity on a new prospect. Idempotent on normalised name (Ltd/Limited/plc ignored). Requires write scope.',
+      inputSchema: {
+        customerName: z.string().min(1).describe('Account name, e.g. Acme Holidays'),
+        website: z.string().optional(),
+        aboutCompany: z.string().optional(),
+        compellingEvent: z.string().optional(),
+        additionalInfo: z.string().optional(),
+        salesforceLink: z.string().optional(),
+        industry: z.string().optional().describe('Stored on accountPlanning.research.vertical'),
+        region: z.string().optional().describe('Recorded in additionalInfo (no separate region field)'),
+        perpetualOrSubscription: z.enum(['Perpetual', 'Subscription', 'Churn']).optional(),
+        productIds: z
+          .array(z.string())
+          .optional()
+          .describe('Catalog ids — call list_products. Same as update_customer_account.'),
+        productLabels: z
+          .array(z.string())
+          .optional()
+          .describe('Product labels resolved like update_customer_account, e.g. ["XP 10.3"]'),
+        accountExecutive: z
+          .object({
+            name: z.string().min(1),
+            email: z.string().optional(),
+          })
+          .optional()
+          .describe('Resolved against list_internal_contacts; assigned like assign_account_executives'),
+        partners: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              type: z.string().optional(),
+            }),
+          )
+          .optional(),
+        ifExists: z
+          .enum(['return', 'update'])
+          .optional()
+          .describe('If a matching account exists: return it (default) or patch supplied fields'),
+      },
+    },
+    async (input) => {
+      try {
+        const { caller, workspace } = await loadHubWorkspace();
+        const result = await executeCreateCustomer(input, {
+          caller,
+          requireWrite,
+          customers: workspace.customers,
+          products: workspace.products,
+          internalContacts: workspace.internalContacts,
+          createCustomerAdmin,
+          updateCustomerAdmin,
+          mergeCustomerProfileByCustomerIdAdmin,
+          upsertInternalContactAdmin,
+          upsertPartnerAdmin,
+          buildAccountReviewUrl,
+        });
+        if ('error' in result) return errResult(result.error);
+        return okResult(result);
+      } catch (e) {
+        return errResult(e instanceof Error ? e.message : String(e));
+      }
+    },
+  );
+
+  server.registerTool(
     'list_internal_contacts',
     {
       description:
         'List Sitecore internal contacts (AEs, SCs, etc.) from the hub directory. Use before assigning an AE. Read-only.',
       inputSchema: {
-        query: z.string().optional().describe('Partial name, e.g. Fallon or Fallo'),
+        query: z.string().optional().describe('Partial name, e.g. Blake or Jord'),
         role: z.string().optional().describe('Filter by role, e.g. Account Executive'),
         limit: z.number().int().min(1).max(100).optional(),
       },
@@ -485,7 +555,7 @@ export function registerHubTools(server: McpServer): void {
       description:
         'List hub accounts whose Account Executive matches the given name (current coverage). Set includeFormer for lifetime history (leavers, swaps). Read-only.',
       inputSchema: {
-        accountExecutive: z.string().min(2).describe('AE name, e.g. John Fallon'),
+        accountExecutive: z.string().min(2).describe('AE name, e.g. Jordan Blake'),
         includeFormer: z
           .boolean()
           .optional()
@@ -769,7 +839,7 @@ export function registerHubTools(server: McpServer): void {
     'add_customer_note',
     {
       description:
-        'Add a customer note (same as hub UI). Requires MCP write scope. Uses authenticated user as createdBy.',
+        'Add a customer note (same as hub UI) on an existing account. For a new prospect, call create_customer first. Requires MCP write scope. Uses authenticated user as createdBy.',
       inputSchema: {
         customerName: z.string().min(1),
         notes: z.string().min(1),
@@ -782,7 +852,7 @@ export function registerHubTools(server: McpServer): void {
         const { caller, workspace } = await loadHubWorkspace();
         requireWrite(caller);
         const match = findCustomerByName(workspace.customers, customerName);
-        if (!match) return errResult(`Customer not found: ${customerName}`);
+        if (!match) return errResult(customerNotFoundMessage(customerName));
         const when = noteDate ? new Date(noteDate) : new Date();
         const id = await createNoteAdmin(
           {
@@ -827,7 +897,7 @@ export function registerHubTools(server: McpServer): void {
         let customerId: string | null = null;
         if (customerName?.trim()) {
           const c = findCustomerByName(workspace.customers, customerName);
-          if (!c) return errResult(`Customer not found: ${customerName}`);
+          if (!c) return errResult(customerNotFoundMessage(customerName));
           customerId = c.id;
         }
         const categories = workspace.taskCategories;
@@ -861,7 +931,7 @@ export function registerHubTools(server: McpServer): void {
 
   const stakeholderDescriptions = {
     set_account_stakeholders:
-      'Add or update account stakeholders (customer contacts, partner people, Sitecore AE/SC) on the customer record. Set isAccountExecutive on Sitecore internals to assign the AE. Requires write scope.',
+      'Add or update account stakeholders on an existing customer. For a new prospect, call create_customer first. Set isAccountExecutive on Sitecore internals to assign the AE. Requires write scope.',
     link_stakeholders_for_account:
       'Alias of set_account_stakeholders — links customerContactIds, internalContactIds, partnerIds, accountExecutiveIds on the account.',
   };
@@ -884,7 +954,7 @@ export function registerHubTools(server: McpServer): void {
     'assign_account_executives',
     {
       description:
-        'Add or end Account Executives on an account without replacing the others. Use for multiple current AEs, industry coverage, swaps, or someone leaving. Requires write scope.',
+        'Add or end Account Executives on an existing account without replacing the others. For a new prospect, call create_customer first. Use for multiple current AEs, industry coverage, swaps, or someone leaving. Requires write scope.',
       inputSchema: {
         customerName: z.string().min(1),
         add: z
@@ -914,7 +984,7 @@ export function registerHubTools(server: McpServer): void {
         const { caller, workspace } = await loadHubWorkspace();
         requireWrite(caller);
         const match = findCustomerByName(workspace.customers, input.customerName);
-        if (!match) return errResult(`Customer not found: ${input.customerName}`);
+        if (!match) return errResult(customerNotFoundMessage(input.customerName));
         if (!input.add?.length && !input.end?.length && !input.primaryName?.trim()) {
           return errResult('Provide add, end, and/or primaryName');
         }
@@ -1018,14 +1088,14 @@ export function registerHubTools(server: McpServer): void {
     'update_customer_account',
     {
       description:
-        'Patch account-level fields including rename (newCustomerName), owned products, migration, hosting, compelling event, Salesforce link. Replaces the full productIds list when provided. Requires write scope.',
+        'Patch an existing account (rename, products, migration, Salesforce link). For a new prospect, call create_customer first. Replaces the full productIds list when provided. Requires write scope.',
       inputSchema: {
         customerName: z.string().min(1).describe('Current account name (or unique fragment) to find the record'),
         newCustomerName: z
           .string()
           .min(1)
           .optional()
-          .describe('Rename the account, e.g. ARU → Anglia Ruskin University'),
+          .describe('Rename the account, e.g. Acme → Acme Holidays'),
         existingMigrationOpp: z.string().optional().describe('yes | no'),
         perpetualOrSubscription: z.enum(['Perpetual', 'Subscription', 'Churn']).optional(),
         hostingLocation: z.string().optional(),
@@ -1053,7 +1123,7 @@ export function registerHubTools(server: McpServer): void {
         const { caller, workspace } = await loadHubWorkspace();
         requireWrite(caller);
         const match = findCustomerByName(workspace.customers, input.customerName);
-        if (!match) return errResult(`Customer not found: ${input.customerName}`);
+        if (!match) return errResult(customerNotFoundMessage(input.customerName));
         const { customerName: _n, newCustomerName, productIds, productLabels, ...rest } = input;
         const patch: Record<string, unknown> = { ...rest };
         if (newCustomerName?.trim() && newCustomerName.trim() !== match.customerName) {
@@ -1104,7 +1174,7 @@ export function registerHubTools(server: McpServer): void {
     'update_customer_profile',
     {
       description:
-        'Patch customer profile (business problem, why us/now, SE/Services/Success planning fields). Creates profile if missing. Requires write scope.',
+        'Patch customer profile on an existing account (business problem, why us/now, SE/Services/Success planning). For a new prospect, call create_customer first. Creates profile if missing. Requires write scope.',
       inputSchema: {
         customerName: z.string().min(1),
         businessProblem: z.string().optional(),
@@ -1146,7 +1216,7 @@ export function registerHubTools(server: McpServer): void {
         const { caller, workspace } = await loadHubWorkspace();
         requireWrite(caller);
         const match = findCustomerByName(workspace.customers, input.customerName);
-        if (!match) return errResult(`Customer not found: ${input.customerName}`);
+        if (!match) return errResult(customerNotFoundMessage(input.customerName));
         const { customerName: _n, ...patch } = input;
         const { profileId, created } = await mergeCustomerProfileByCustomerIdAdmin(
           match.id,
@@ -1214,7 +1284,7 @@ export function registerHubTools(server: McpServer): void {
     'upsert_opportunity',
     {
       description:
-        'Create or update one opportunity on an account. Accounts can have many opportunities. Match order: opportunityId, then Salesforce Opportunity URL/id, then exact opportunity name. Never match on a name prefix (that would merge Scrunch into SitecoreAI). Requires write scope.',
+        'Create or update one opportunity on an existing account. For a new prospect, call create_customer first. Match order: opportunityId, then Salesforce Opportunity URL/id, then exact opportunity name. Never match on a name prefix. Requires write scope.',
       inputSchema: {
         customerName: z.string().min(1),
         opportunityName: z.string().min(1),
@@ -1243,7 +1313,7 @@ export function registerHubTools(server: McpServer): void {
         const { caller, workspace } = await loadHubWorkspace();
         requireWrite(caller);
         const match = findCustomerByName(workspace.customers, input.customerName);
-        if (!match) return errResult(`Customer not found: ${input.customerName}`);
+        if (!match) return errResult(customerNotFoundMessage(input.customerName));
         const { customerName: _n, opportunityName, opportunityId, currentStage, crmOpportunityUrl, estimatedValue, currency, expectedCloseDate } =
           input;
         const existing = findOpportunityForUpsert(await getOpportunitiesByCustomerAdmin(match.id), {

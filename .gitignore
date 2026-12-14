@@ -149,14 +149,13 @@ dist
 # Vite logs files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
-# Local-only datasets that may contain real customer info.
-# `data/dxpPools.ts` is intentionally NOT ignored — it is generic config
-# (DXP objective/use-case lookups, status colours) needed at compile time.
-# Keep `data/dummyData.ts` ignored: shipping code does not import it; the
-# scrubbed exports it used to provide live in `src/data/seed.ts`.
+# Local-only datasets — never recreate real-roster dumps in this folder.
+# `data/dxpPools.ts` is generic config (DXP lookups) needed at compile time.
+# Placeholder catalogue/contacts live in `src/data/seed.ts`.
 data/Customer*
 data/dummyData.ts
 data/realCustomerData.ts
+data/*.csv
 
 # One-shot, machine-local seed/admin scripts that may contain real PII or
 # customer-specific URLs. Never commit these — copy/edit locally per run.
