@@ -99,6 +99,13 @@ describe('executeCreateCustomer', () => {
       }),
       'user-1',
     );
+    const createPayload = deps.createCustomerAdmin.mock.calls[0][0] as {
+      accountExecutiveAssignments: Array<Record<string, unknown>>;
+    };
+    expect(createPayload.accountExecutiveAssignments).toHaveLength(1);
+    expect(Object.prototype.hasOwnProperty.call(createPayload.accountExecutiveAssignments[0], 'endedAt')).toBe(
+      false,
+    );
     expect(deps.mergeCustomerProfileByCustomerIdAdmin).toHaveBeenCalledWith('cust-new', {}, 'user-1');
     expect(deps.upsertInternalContactAdmin).not.toHaveBeenCalled();
   });

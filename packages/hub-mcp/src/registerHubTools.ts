@@ -41,6 +41,7 @@ import type { Customer } from '../../../src/types';
 import {
   accountExecutiveIdsOnCustomer,
   accountExecutiveNamesOnCustomer,
+  compactAccountExecutiveAssignment,
   syncAccountExecutiveAssignments,
 } from '../../../src/domain/engagement-hub/accountExecutives';
 import { customerNotFoundMessage } from '../../../src/domain/engagement-hub/customerName';
@@ -1050,13 +1051,13 @@ export function registerHubTools(server: McpServer): void {
         const assignments = synced.assignments.map((row) => {
           const ended = endMeta.get(row.internalContactId);
           const addedNote = addNotes.get(row.internalContactId);
-          return {
+          return compactAccountExecutiveAssignment({
             ...row,
             ...(ended && row.status === 'former'
               ? { reason: ended.reason || row.reason, note: ended.note || row.note }
               : {}),
             ...(addedNote && row.status === 'current' ? { note: addedNote } : {}),
-          };
+          });
         });
 
         await updateCustomerAdmin(

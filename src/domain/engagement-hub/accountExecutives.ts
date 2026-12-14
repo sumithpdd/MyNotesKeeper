@@ -19,6 +19,23 @@ function uniqueIds(ids: string[]): string[] {
   return [...new Set(ids.filter((id) => typeof id === 'string' && id.length > 0))];
 }
 
+/** Firestore rejects `undefined` in nested fields — omit optional keys instead. */
+export function compactAccountExecutiveAssignment(
+  row: AccountExecutiveAssignment,
+): AccountExecutiveAssignment {
+  const out: AccountExecutiveAssignment = {
+    internalContactId: row.internalContactId,
+    status: row.status,
+  };
+  if (row.primary === true) out.primary = true;
+  else if (row.primary === false) out.primary = false;
+  if (row.startedAt) out.startedAt = row.startedAt;
+  if (row.status === 'former' && row.endedAt) out.endedAt = row.endedAt;
+  if (row.reason) out.reason = row.reason;
+  if (row.note?.trim()) out.note = row.note.trim();
+  return out;
+}
+
 function isoNow(now?: Date): string {
   return (now ?? new Date()).toISOString();
 }
@@ -96,39 +113,45 @@ export function syncAccountExecutiveAssignments(opts: {
 
   for (const id of nextCurrentIds) {
     const prev = byId.get(id);
-    byId.set(id, {
-      ...prev,
-      internalContactId: id,
-      status: 'current',
-      startedAt: prev?.status === 'current' && prev.startedAt ? prev.startedAt : now,
-      endedAt: undefined,
-      reason: undefined,
-      primary: false,
-    });
+    byId.set(
+      id,
+      compactAccountExecutiveAssignment({
+        internalContactId: id,
+        status: 'current',
+        startedAt: prev?.status === 'current' && prev.startedAt ? prev.startedAt : now,
+        primary: false,
+        ...(prev?.status === 'current' && prev.note?.trim() ? { note: prev.note } : {}),
+      }),
+    );
   }
 
   for (const id of previousCurrent) {
     if (nextCurrentIds.includes(id)) continue;
     const prev = byId.get(id);
-    byId.set(id, {
-      ...prev,
-      internalContactId: id,
-      status: 'former',
-      startedAt: prev?.startedAt,
-      endedAt: now,
-      reason: opts.endReason || prev?.reason || 'swap',
-      note: opts.endNote || prev?.note,
-      primary: false,
-    });
+    const note = opts.endNote || prev?.note;
+    byId.set(
+      id,
+      compactAccountExecutiveAssignment({
+        internalContactId: id,
+        status: 'former',
+        startedAt: prev?.startedAt,
+        endedAt: now,
+        reason: opts.endReason || prev?.reason || 'swap',
+        primary: false,
+        ...(note?.trim() ? { note } : {}),
+      }),
+    );
   }
 
   const primaryId =
     (opts.primaryId && nextCurrentIds.includes(opts.primaryId) ? opts.primaryId : undefined) ||
     nextCurrentIds[0];
-  const assignments = [...byId.values()].map((row) => ({
-    ...row,
-    primary: row.status === 'current' && row.internalContactId === primaryId,
-  }));
+  const assignments = [...byId.values()].map((row) =>
+    compactAccountExecutiveAssignment({
+      ...row,
+      primary: row.status === 'current' && row.internalContactId === primaryId,
+    }),
+  );
   assignments.sort((a, b) => {
     if (a.status !== b.status) return a.status === 'current' ? -1 : 1;
     if (a.primary !== b.primary) return a.primary ? -1 : 1;

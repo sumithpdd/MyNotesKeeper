@@ -45,6 +45,21 @@ function dropUndefined(record: Record<string, unknown>): Record<string, unknown>
   return Object.fromEntries(Object.entries(record).filter(([, v]) => v !== undefined));
 }
 
+/** Nested objects (e.g. AE assignments) must not contain `undefined` values. */
+function omitUndefinedFields(val: unknown): unknown {
+  if (val === undefined) return undefined;
+  if (Array.isArray(val)) return val.map((item) => omitUndefinedFields(item));
+  if (val && typeof val === 'object' && Object.getPrototypeOf(val) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (v === undefined) continue;
+      out[k] = omitUndefinedFields(v);
+    }
+    return out;
+  }
+  return val;
+}
+
 /**
  * Customer payload from the Hub (JSON). Strips display-only relations and timestamp fields
  * the server sets explicitly on write.
@@ -57,7 +72,7 @@ export function customerWritePayloadFromPartial(
     if (DISPLAY_ONLY_KEYS.has(k)) continue;
     if (k === 'createdAt' || k === 'updatedAt') continue;
     if (v === undefined) continue;
-    out[k] = coerceForFirestore(v);
+    out[k] = coerceForFirestore(omitUndefinedFields(v));
   }
   return out;
 }
