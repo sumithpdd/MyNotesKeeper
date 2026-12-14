@@ -8,7 +8,7 @@ import { registerHubTools } from './registerHubTools';
 export function createHubMcpServer(): McpServer {
   const server = new McpServer({
     name: 'customer-engagement-hub',
-    version: '1.8.0',
+    version: '1.8.1',
   });
 
   registerHubTools(server);

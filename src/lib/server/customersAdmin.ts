@@ -11,6 +11,7 @@ const DISPLAY_ONLY_KEYS = new Set([
   'internalContacts',
   'accountExecutive',
   'accountExecutives',
+  'formerAccountExecutives',
   'products',
   'partners',
   'martechTools',

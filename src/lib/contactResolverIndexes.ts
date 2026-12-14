@@ -27,16 +27,27 @@ export function enrichCustomersFromIndexes(customers: Customer[], indexes: Resol
       customer.internalContactIds || [],
       indexes.internalContactsById,
     );
+    const currentAeIds = (customer.accountExecutiveAssignments || [])
+      .filter((a) => a.status === 'current')
+      .map((a) => a.internalContactId);
     const aeIds =
-      customer.accountExecutiveIds?.length
-        ? customer.accountExecutiveIds
-        : customer.accountExecutiveId
-          ? [customer.accountExecutiveId]
-          : [];
+      currentAeIds.length
+        ? currentAeIds
+        : customer.accountExecutiveIds?.length
+          ? customer.accountExecutiveIds
+          : customer.accountExecutiveId
+            ? [customer.accountExecutiveId]
+            : [];
+    const formerAeIds = (customer.accountExecutiveAssignments || [])
+      .filter((a) => a.status === 'former')
+      .map((a) => a.internalContactId);
     const accountExecutive = aeIds.length
       ? indexes.internalContactsById.get(customer.accountExecutiveId || aeIds[0])
       : undefined;
     const accountExecutives = aeIds
+      .map((id) => indexes.internalContactsById.get(id))
+      .filter((c): c is InternalContact => !!c);
+    const formerAccountExecutives = formerAeIds
       .map((id) => indexes.internalContactsById.get(id))
       .filter((c): c is InternalContact => !!c);
 
@@ -57,6 +68,7 @@ export function enrichCustomersFromIndexes(customers: Customer[], indexes: Resol
       accountExecutive: accountExecutive || accountExecutives[0],
       accountExecutives:
         accountExecutives.length > 0 ? accountExecutives : accountExecutive ? [accountExecutive] : [],
+      formerAccountExecutives,
       products,
       partners,
       martechTools,

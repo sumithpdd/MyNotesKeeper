@@ -2,6 +2,20 @@ import { Product } from './product';
 import { MartechTool } from './martechTool';
 import { CustomerContact, InternalContact, Partner } from './contacts';
 
+export type AccountExecutiveTenure = 'current' | 'former';
+export type AccountExecutiveChangeReason = 'left' | 'swap' | 'industry' | 'coverage' | 'other';
+
+/** One AE stint on an account — current coverage or a closed tenure. */
+export interface AccountExecutiveAssignment {
+  internalContactId: string;
+  status: AccountExecutiveTenure;
+  primary?: boolean;
+  startedAt?: string;
+  endedAt?: string;
+  reason?: AccountExecutiveChangeReason;
+  note?: string;
+}
+
 /**
  * SE involvement on an account, mirroring the CRM picklist.
  * `'No'` (should be involved but is not) and `'Not Needed'` (deliberately out
@@ -54,10 +68,14 @@ export interface Customer {
   primaryCustomerContact?: CustomerContact; // Resolved for display only (not stored in DB)
   internalContactIds: string[]; // References to internalContacts collection
   internalContacts?: InternalContact[]; // Resolved for display only (not stored in DB)
-  accountExecutiveId?: string; // Primary AE (backward compat)
+  accountExecutiveId?: string; // Primary / lead AE (backward compat)
   accountExecutive?: InternalContact; // Primary AE (backward compat)
-  accountExecutiveIds?: string[]; // Multiple Account Executives
-  accountExecutives?: InternalContact[]; // Resolved for display (not stored in DB)
+  /** Current Account Executives — several can cover an account (industry split, handover, coverage). */
+  accountExecutiveIds?: string[];
+  accountExecutives?: InternalContact[]; // Resolved current AEs (not stored in DB)
+  /** Tenure history so leavers and swaps stay on the account. */
+  accountExecutiveAssignments?: AccountExecutiveAssignment[];
+  formerAccountExecutives?: InternalContact[]; // Resolved former AEs (not stored in DB)
   partnerIds: string[]; // References to partners collection
   partners?: Partner[]; // Resolved for display only (not stored in DB)
   martechToolIds?: string[]; // References to martechTools collection
@@ -102,10 +120,12 @@ export interface CreateCustomerData {
   primaryCustomerContactId?: string;
   internalContactIds: string[]; // References only
   internalContacts?: InternalContact[]; // For backward compatibility
-  accountExecutiveId?: string; // Primary AE (backward compat)
-  accountExecutive?: InternalContact; // For backward compatibility
-  accountExecutiveIds?: string[]; // Multiple Account Executives
-  accountExecutives?: InternalContact[]; // For backward compatibility
+  accountExecutiveId?: string;
+  accountExecutive?: InternalContact;
+  accountExecutiveIds?: string[];
+  accountExecutives?: InternalContact[];
+  accountExecutiveAssignments?: AccountExecutiveAssignment[];
+  formerAccountExecutives?: InternalContact[];
   partnerIds: string[]; // References only
   partners?: Partner[]; // For backward compatibility
   martechToolIds?: string[]; // References only

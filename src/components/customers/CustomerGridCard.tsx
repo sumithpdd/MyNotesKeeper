@@ -26,7 +26,8 @@ function formatContactNameRole(contact: { name: string; role?: string } | undefi
 export function CustomerGridCard({ customer, isSelected, onClick, onEdit }: CustomerGridCardProps) {
   const { accountContacts } = partitionCustomerContactsForAccount(customer);
   const products = customer.products || [];
-  const primaryAe = accountExecutivesOnCustomer(customer)[0];
+  const aes = accountExecutivesOnCustomer(customer);
+  const primaryAe = aes[0];
   const aeColor = getAccountExecutiveColor(primaryAe?.name);
   const initials = customer.customerName?.slice(0, 2).toUpperCase() ?? '??';
   const sites = customerWebsiteList(customer);
@@ -63,9 +64,10 @@ export function CustomerGridCard({ customer, isSelected, onClick, onEdit }: Cust
             <h2 className="font-semibold text-gray-900 truncate text-[15px] leading-tight">
               {customer.customerName}
             </h2>
-            {primaryAe && (
-              <p className="text-xs text-gray-500 truncate mt-0.5">
+            {aes.length > 0 && (
+              <p className="text-xs text-gray-500 truncate mt-0.5" title={aes.map((a) => a.name).join(', ')}>
                 {formatContactNameRole(primaryAe)}
+                {aes.length > 1 ? ` +${aes.length - 1}` : ''}
               </p>
             )}
           </div>

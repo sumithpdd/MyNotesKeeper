@@ -6,6 +6,8 @@ import { updateCustomerAdmin } from '@/lib/server/customersAdmin';
 import { createPartnerAdmin } from '@/lib/server/entitiesAdmin';
 import type { CustomerContact, InternalContact, Partner } from '@/types';
 import { normalizeCustomerRelationFields } from '@/domain/engagement-hub/customerRelations';
+import { syncAccountExecutiveAssignments } from '@/domain/engagement-hub/accountExecutives';
+import type { AccountExecutiveAssignment } from '@/domain/engagement-hub/accountExecutives';
 
 const CUSTOMER_CONTACTS = 'customerContacts';
 const INTERNAL_CONTACTS = 'internalContacts';
@@ -130,14 +132,33 @@ export async function mergeStakeholderIdsOnCustomer(
     return add?.length ? [...new Set([...base, ...add])] : base;
   };
 
+  const nextAeIds = mergeIds(data.accountExecutiveIds, links.accountExecutiveIds);
+  const previousAeIds = Array.isArray(data.accountExecutiveIds)
+    ? data.accountExecutiveIds.filter((x: unknown): x is string => typeof x === 'string')
+    : data.accountExecutiveId
+      ? [String(data.accountExecutiveId)]
+      : [];
+  const aeSync = syncAccountExecutiveAssignments({
+    previousCurrentIds: previousAeIds,
+    nextCurrentIds: nextAeIds,
+    previousAssignments: Array.isArray(data.accountExecutiveAssignments)
+      ? (data.accountExecutiveAssignments as AccountExecutiveAssignment[])
+      : [],
+    primaryId: typeof data.accountExecutiveId === 'string' ? data.accountExecutiveId : nextAeIds[0],
+  });
+
   const merged = normalizeCustomerRelationFields({
     customerContactIds: mergeIds(data.customerContactIds, links.customerContactIds),
     internalContactIds: mergeIds(data.internalContactIds, links.internalContactIds),
     partnerIds: mergeIds(data.partnerIds, links.partnerIds),
-    accountExecutiveIds: mergeIds(data.accountExecutiveIds, links.accountExecutiveIds),
-    accountExecutiveId: data.accountExecutiveId,
+    accountExecutiveIds: aeSync.currentIds,
+    accountExecutiveId: aeSync.primaryId,
     primaryCustomerContactId: data.primaryCustomerContactId,
   });
 
-  await updateCustomerAdmin(customerId, merged, userId);
+  await updateCustomerAdmin(
+    customerId,
+    { ...merged, accountExecutiveAssignments: aeSync.assignments },
+    userId,
+  );
 }

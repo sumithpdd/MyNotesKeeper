@@ -448,6 +448,9 @@ async function loadWorkspaceSnapshotFromStore(params: {
     (c.internalContactIds || []).forEach((id) => internalIds.add(id));
     (c.accountExecutiveIds || []).forEach((id) => internalIds.add(id));
     if (c.accountExecutiveId) internalIds.add(c.accountExecutiveId);
+    (c.accountExecutiveAssignments || []).forEach((a) => {
+      if (a.internalContactId) internalIds.add(a.internalContactId);
+    });
   }
 
   async function docsByRefs<T>(

@@ -41,6 +41,7 @@ import type { Customer } from '../../../src/types';
 import {
   accountExecutiveIdsOnCustomer,
   accountExecutiveNamesOnCustomer,
+  syncAccountExecutiveAssignments,
 } from '../../../src/domain/engagement-hub/accountExecutives';
 import { requireRead, requireWrite, resolveCaller } from './auth';
 import { errResult, okResult } from './json';
@@ -82,12 +83,18 @@ function findCustomerByName(customers: Customer[], search: string) {
   );
 }
 
-function matchesAccountExecutive(customer: Customer, search: string): boolean {
+function matchesAccountExecutive(
+  customer: Customer,
+  search: string,
+  includeFormer = false,
+): boolean {
   const q = search.trim().toLowerCase();
   if (!q) return true;
-  return accountExecutiveNamesOnCustomer(customer).some(
-    (name) => name.toLowerCase().includes(q) || q.includes(name.toLowerCase()),
-  );
+  const names = [
+    ...accountExecutiveNamesOnCustomer(customer),
+    ...(includeFormer ? (customer.formerAccountExecutives || []).map((ae) => ae.name || '') : []),
+  ];
+  return names.some((name) => name.toLowerCase().includes(q) || q.includes(name.toLowerCase()));
 }
 
 async function loadHubWorkspace() {
@@ -476,29 +483,35 @@ export function registerHubTools(server: McpServer): void {
     'list_accounts_for_ae',
     {
       description:
-        'List hub accounts whose Account Executive matches the given name (relationships). Read-only.',
+        'List hub accounts whose Account Executive matches the given name (current coverage). Set includeFormer for lifetime history (leavers, swaps). Read-only.',
       inputSchema: {
         accountExecutive: z.string().min(2).describe('AE name, e.g. John Fallon'),
+        includeFormer: z
+          .boolean()
+          .optional()
+          .describe('Also include accounts where this person is a former AE'),
         limit: z.number().int().min(1).max(80).optional(),
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ accountExecutive, limit }) => {
+    async ({ accountExecutive, includeFormer, limit }) => {
       try {
         const { workspace } = await loadHubWorkspace();
         const max = limit ?? 50;
         const customers = workspace.customers
-          .filter((c) => matchesAccountExecutive(c, accountExecutive))
+          .filter((c) => matchesAccountExecutive(c, accountExecutive, includeFormer === true))
           .slice(0, max)
           .map((c) => ({
             id: c.id,
             customerName: c.customerName,
             hubReviewUrl: buildAccountReviewUrl({ customerId: c.id }),
             accountExecutives: accountExecutiveNamesOnCustomer(c),
+            formerAccountExecutives: (c.formerAccountExecutives || []).map((ae) => ae.name),
             partners: (c.partners || []).map((p) => p.name),
           }));
         return okResult({
           accountExecutive,
+          includeFormer: includeFormer === true,
           count: customers.length,
           customers,
         });
@@ -561,6 +574,8 @@ export function registerHubTools(server: McpServer): void {
             customerName: match.customerName,
             accountExecutives: accountExecutiveNamesOnCustomer(match),
             accountExecutiveIds: accountExecutiveIdsOnCustomer(match),
+            formerAccountExecutives: (match.formerAccountExecutives || []).map((ae) => ae.name),
+            accountExecutiveAssignments: match.accountExecutiveAssignments || [],
             salesforceLink: match.salesforceLink,
             website: match.website,
             productIds: match.productIds ?? [],
@@ -864,6 +879,140 @@ export function registerHubTools(server: McpServer): void {
       },
     );
   }
+
+  server.registerTool(
+    'assign_account_executives',
+    {
+      description:
+        'Add or end Account Executives on an account without replacing the others. Use for multiple current AEs, industry coverage, swaps, or someone leaving. Requires write scope.',
+      inputSchema: {
+        customerName: z.string().min(1),
+        add: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              email: z.string().optional(),
+              primary: z.boolean().optional(),
+              note: z.string().optional().describe('e.g. higher-education coverage'),
+            }),
+          )
+          .optional(),
+        end: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              reason: z.enum(['left', 'swap', 'industry', 'coverage', 'other']).optional(),
+              note: z.string().optional(),
+            }),
+          )
+          .optional(),
+        primaryName: z.string().optional().describe('Lead AE when several are current'),
+      },
+    },
+    async (input) => {
+      try {
+        const { caller, workspace } = await loadHubWorkspace();
+        requireWrite(caller);
+        const match = findCustomerByName(workspace.customers, input.customerName);
+        if (!match) return errResult(`Customer not found: ${input.customerName}`);
+        if (!input.add?.length && !input.end?.length && !input.primaryName?.trim()) {
+          return errResult('Provide add, end, and/or primaryName');
+        }
+
+        const addIds: string[] = [];
+        const addNotes = new Map<string, string>();
+        for (const row of input.add || []) {
+          const id = await upsertInternalContactAdmin({
+            name: row.name,
+            email: row.email,
+            role: 'Account Executive',
+          });
+          addIds.push(id);
+          if (row.note?.trim()) addNotes.set(id, row.note.trim());
+        }
+
+        const directory = [
+          ...workspace.internalContacts,
+          ...(match.accountExecutives || []),
+          ...(match.formerAccountExecutives || []),
+        ];
+        const endIds: string[] = [];
+        const endMeta = new Map<string, { reason?: 'left' | 'swap' | 'industry' | 'coverage' | 'other'; note?: string }>();
+        for (const row of input.end || []) {
+          const q = row.name.trim().toLowerCase();
+          const hit = directory.find((c) => (c.name || '').trim().toLowerCase() === q)
+            || directory.find((c) => (c.name || '').toLowerCase().includes(q));
+          if (!hit) return errResult(`Cannot end AE — Sitecore contact not found: ${row.name}`);
+          endIds.push(hit.id);
+          endMeta.set(hit.id, { reason: row.reason, note: row.note });
+        }
+
+        const current = accountExecutiveIdsOnCustomer(match);
+        const next = [...new Set([...current, ...addIds])].filter((id) => !endIds.includes(id));
+        let primaryId = next[0];
+        if (input.primaryName?.trim()) {
+          const q = input.primaryName.trim().toLowerCase();
+          const fromAdd = (input.add || []).find((a) => a.name.trim().toLowerCase() === q);
+          if (fromAdd) {
+            const idx = (input.add || []).findIndex((a) => a.name.trim().toLowerCase() === q);
+            if (idx >= 0) primaryId = addIds[idx];
+          } else {
+            const hit = [...(match.accountExecutives || []), ...directory].find(
+              (c) => (c.name || '').trim().toLowerCase() === q,
+            );
+            if (hit && next.includes(hit.id)) primaryId = hit.id;
+          }
+        } else {
+          const marked = (input.add || []).find((a) => a.primary);
+          if (marked) {
+            const idx = (input.add || []).findIndex((a) => a.primary);
+            if (idx >= 0) primaryId = addIds[idx];
+          }
+        }
+
+        const synced = syncAccountExecutiveAssignments({
+          previousCurrentIds: current,
+          nextCurrentIds: next,
+          previousAssignments: match.accountExecutiveAssignments,
+          primaryId,
+          endReason: input.end?.[0]?.reason,
+        });
+        const assignments = synced.assignments.map((row) => {
+          const ended = endMeta.get(row.internalContactId);
+          const addedNote = addNotes.get(row.internalContactId);
+          return {
+            ...row,
+            ...(ended && row.status === 'former'
+              ? { reason: ended.reason || row.reason, note: ended.note || row.note }
+              : {}),
+            ...(addedNote && row.status === 'current' ? { note: addedNote } : {}),
+          };
+        });
+
+        await updateCustomerAdmin(
+          match.id,
+          {
+            accountExecutiveIds: synced.currentIds,
+            accountExecutiveId: synced.primaryId,
+            accountExecutiveAssignments: assignments,
+            internalContactIds: [...new Set([...(match.internalContactIds || []), ...synced.currentIds, ...addIds])],
+          },
+          caller.uid,
+        );
+
+        return okResult({
+          updated: true,
+          customerId: match.id,
+          customerName: match.customerName,
+          currentAccountExecutiveIds: synced.currentIds,
+          assignments,
+          hubReviewUrl: buildAccountReviewUrl({ customerId: match.id }),
+        });
+      } catch (e) {
+        return errResult(e instanceof Error ? e.message : String(e));
+      }
+    },
+  );
 
   server.registerTool(
     'update_customer_account',

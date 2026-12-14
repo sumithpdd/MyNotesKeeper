@@ -147,11 +147,12 @@ export default function McpTokensPage() {
         }
         secret = json.token;
         try {
-          sessionStorage.setItem(`mcpToken:${id}`, secret);
+          sessionStorage.setItem(`mcpToken:${id}`, json.token);
         } catch {
           /* ignore */
         }
       }
+      if (!secret) throw new Error('Could not show token');
       setRevealedId(id);
       setRevealedSecret(secret);
     } catch (e) {

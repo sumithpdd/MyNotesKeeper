@@ -196,8 +196,10 @@ export function CustomerForm({ customer, products = [], partners = [], martechTo
       } as CreateCustomerData;
 
       const savedCustomer: Customer = {
+        ...(customer || {}),
         id: customer?.id || crypto.randomUUID(),
         ...customerData,
+        accountExecutives: data.accountExecutives,
         martechTools: data.martechTools,
         createdAt: customer?.createdAt || new Date(),
         updatedAt: new Date(),
@@ -383,8 +385,8 @@ export function CustomerForm({ customer, products = [], partners = [], martechTo
                 );
                 setValue('accountExecutives', selectedObjects);
               }}
-              label="Account Executives"
-              placeholder="Select Account Executive(s)..."
+              label="Account Executives (current)"
+              placeholder="Select one or more AEs..."
               allowCustom={internalContacts.length === 0}
               onAddCustom={internalContacts.length === 0 ? (value) => {
                 const newContact = { id: `custom-${Date.now()}`, name: value, role: 'Account Executive', email: '' };
@@ -392,6 +394,19 @@ export function CustomerForm({ customer, products = [], partners = [], martechTo
                 setValue('accountExecutives', [...(watchedValues.accountExecutives || []), newContact]);
               } : undefined}
             />
+            <p className="text-xs text-gray-500 -mt-2">
+              Several AEs can cover one account (industry, handover, coverage). Removing someone keeps them as a former AE on the record.
+            </p>
+            {(customer?.formerAccountExecutives?.length ||
+              customer?.accountExecutiveAssignments?.some((a) => a.status === 'former')) && (
+              <p className="text-xs text-gray-500">
+                Former AEs:{' '}
+                {(customer.formerAccountExecutives || [])
+                  .map((ae) => ae.name)
+                  .filter(Boolean)
+                  .join(', ') || 'see account history'}
+              </p>
+            )}
 
             <MultiSelect
               options={formProducts.map(p => ({ id: p.id, name: p.name, version: p.version }))}

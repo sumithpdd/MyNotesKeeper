@@ -418,22 +418,41 @@ export function CustomerManagement({
                     const contacts = selectedCustomerData
                       ? accountExecutivesOnCustomer(selectedCustomerData)
                       : [];
-                    const primary = contacts[0];
-                    if (!primary) return null;
+                    const former = selectedCustomerData?.formerAccountExecutives || [];
+                    if (!contacts.length && !former.length) return null;
                     return (
                       <div>
-                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Account Executive</p>
-                        <div className="flex items-center gap-3 p-3 bg-white rounded-lg border border-gray-100">
-                          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-sm font-bold">
-                            {primary.name?.slice(0, 2).toUpperCase() || '?'}
-                          </div>
-                          <div>
-                            <p className="font-medium text-gray-900">{primary.name}</p>
-                            <p className="text-xs text-gray-600">{primary.role || 'Account Executive'}</p>
-                            {primary.email && (
-                              <a href={`mailto:${primary.email}`} className="text-xs text-blue-600 hover:underline">{primary.email}</a>
-                            )}
-                          </div>
+                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
+                          Account Executive{contacts.length > 1 ? 's' : ''}
+                        </p>
+                        <div className="space-y-2">
+                          {contacts.map((ae, i) => (
+                            <div
+                              key={ae.id || ae.name}
+                              className="flex items-center gap-3 p-3 bg-white rounded-lg border border-gray-100"
+                            >
+                              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-sm font-bold">
+                                {ae.name?.slice(0, 2).toUpperCase() || '?'}
+                              </div>
+                              <div>
+                                <p className="font-medium text-gray-900">
+                                  {ae.name}
+                                  {i === 0 && contacts.length > 1 ? (
+                                    <span className="ml-2 text-[11px] font-normal text-emerald-700">Lead</span>
+                                  ) : null}
+                                </p>
+                                <p className="text-xs text-gray-600">{ae.role || 'Account Executive'}</p>
+                                {ae.email && (
+                                  <a href={`mailto:${ae.email}`} className="text-xs text-blue-600 hover:underline">{ae.email}</a>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                          {former.length > 0 && (
+                            <p className="text-xs text-gray-500 px-1">
+                              Former: {former.map((ae) => ae.name).join(', ')}
+                            </p>
+                          )}
                         </div>
                       </div>
                     );

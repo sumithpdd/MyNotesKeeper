@@ -7,6 +7,7 @@ import {
   enrichCustomersFromIndexes,
   type ResolverIndexes,
 } from './contactResolverIndexes';
+import { syncAccountExecutiveAssignments } from '@/domain/engagement-hub/accountExecutives';
 
 export type { ResolverIndexes };
 
@@ -170,23 +171,36 @@ export const contactResolver = {
    * Convert customer with full contacts to customer with only IDs (for saving)
    */
   prepareCustomerForSave(customer: Customer): Customer {
-    const aeIds = customer.accountExecutives?.length
-      ? customer.accountExecutives.map(c => c.id)
+    const nextIds = customer.accountExecutives?.length
+      ? customer.accountExecutives.map((c) => c.id)
       : customer.accountExecutiveIds || (customer.accountExecutive?.id ? [customer.accountExecutive.id] : []);
+    const previousIds =
+      customer.accountExecutiveAssignments?.filter((a) => a.status === 'current').map((a) => a.internalContactId) ||
+      customer.accountExecutiveIds ||
+      (customer.accountExecutiveId ? [customer.accountExecutiveId] : []);
+    const synced = syncAccountExecutiveAssignments({
+      previousCurrentIds: previousIds,
+      nextCurrentIds: nextIds,
+      previousAssignments: customer.accountExecutiveAssignments,
+      primaryId: nextIds[0],
+    });
     const allInternalIds = [...new Set([
       ...(customer.internalContacts?.map(c => c.id) || customer.internalContactIds || []),
-      ...aeIds
+      ...synced.currentIds,
+      ...synced.assignments.map((a) => a.internalContactId),
     ])];
     return {
       ...customer,
       customerContactIds: customer.customerContacts?.map(c => c.id) || customer.customerContactIds || [],
       internalContactIds: allInternalIds,
-      accountExecutiveId: aeIds[0] || customer.accountExecutive?.id || customer.accountExecutiveId,
-      accountExecutiveIds: aeIds,
+      accountExecutiveId: synced.primaryId || customer.accountExecutive?.id || customer.accountExecutiveId,
+      accountExecutiveIds: synced.currentIds,
+      accountExecutiveAssignments: synced.assignments,
       customerContacts: undefined,
       internalContacts: undefined,
       accountExecutive: undefined,
       accountExecutives: undefined,
+      formerAccountExecutives: undefined,
       products: undefined,
       partners: undefined,
       martechTools: undefined

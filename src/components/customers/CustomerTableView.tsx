@@ -84,7 +84,6 @@ export function CustomerTableView({
           <tbody className="bg-white divide-y divide-gray-100">
             {customers.map((customer) => {
               const contacts = accountExecutivesOnCustomer(customer);
-              const primaryContact = contacts[0];
               const sites = customerWebsiteList(customer);
               const hasProducts = (customer.products?.length ?? 0) > 0;
               const lastNote = getLastNoteDate(notes, customer.id);
@@ -128,14 +127,22 @@ export function CustomerTableView({
                     )}
                   </td>
                   <td className="px-3 py-3">
-                    {primaryContact ? (
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium truncate max-w-[140px] ${getAccountExecutiveColor(primaryContact.name).badge}`}
-                        title={primaryContact.email}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getAccountExecutiveColor(primaryContact.name).dot}`} />
-                        <span className="truncate">{formatContactNameRole(primaryContact)}</span>
-                      </span>
+                    {contacts.length ? (
+                      <div className="flex flex-col gap-1 max-w-[180px]">
+                        {contacts.slice(0, 3).map((ae) => (
+                          <span
+                            key={ae.id || ae.name}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium truncate ${getAccountExecutiveColor(ae.name).badge}`}
+                            title={ae.email}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getAccountExecutiveColor(ae.name).dot}`} />
+                            <span className="truncate">{formatContactNameRole(ae)}</span>
+                          </span>
+                        ))}
+                        {contacts.length > 3 && (
+                          <span className="text-[11px] text-gray-500">+{contacts.length - 3} more</span>
+                        )}
+                      </div>
                     ) : (
                       <span className="text-gray-400 text-sm">—</span>
                     )}
