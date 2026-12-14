@@ -12,6 +12,7 @@ import {
   updateNoteAdmin,
 } from '../../../src/lib/server/notesAdmin';
 import { updateCustomerAdmin } from '../../../src/lib/server/customersAdmin';
+import { getAllInternalContactsAdmin } from '../../../src/lib/server/contactsAdmin';
 import { mergeCustomerProfileByCustomerIdAdmin } from '../../../src/lib/server/customerProfilesAdmin';
 import {
   createEngagementTaskAdmin,
@@ -37,6 +38,10 @@ import {
   hubPublicOrigin,
 } from '../../../src/lib/hubDeepLinks';
 import type { Customer } from '../../../src/types';
+import {
+  accountExecutiveIdsOnCustomer,
+  accountExecutiveNamesOnCustomer,
+} from '../../../src/domain/engagement-hub/accountExecutives';
 import { requireRead, requireWrite, resolveCaller } from './auth';
 import { errResult, okResult } from './json';
 import { resolveProductIdsFromInput } from './resolveProducts';
@@ -68,10 +73,20 @@ function findOpportunityForUpsert(
 function findCustomerByName(customers: Customer[], search: string) {
   const q = search.trim().toLowerCase();
   if (!q) return undefined;
+  const exact = customers.find((c) => (c.customerName || '').trim().toLowerCase() === q);
+  if (exact) return exact;
   return customers.find(
     (c) =>
       (c.customerName || '').toLowerCase().includes(q) ||
       q.includes((c.customerName || '').toLowerCase()),
+  );
+}
+
+function matchesAccountExecutive(customer: Customer, search: string): boolean {
+  const q = search.trim().toLowerCase();
+  if (!q) return true;
+  return accountExecutiveNamesOnCustomer(customer).some(
+    (name) => name.toLowerCase().includes(q) || q.includes(name.toLowerCase()),
   );
 }
 
@@ -377,33 +392,115 @@ export function registerHubTools(server: McpServer): void {
   server.registerTool(
     'search_customers',
     {
-      description: 'Search customers by partial name. Read-only.',
+      description:
+        'Search customers by account name and/or Account Executive. Returns AE names, partners, and hub links. Read-only.',
       inputSchema: {
-        query: z.string().min(1),
-        limit: z.number().int().min(1).max(50).optional(),
+        query: z.string().optional().describe('Partial account name'),
+        accountExecutive: z
+          .string()
+          .optional()
+          .describe('Filter by AE name, e.g. John Fallon'),
+        limit: z.number().int().min(1).max(80).optional(),
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ query, limit }) => {
+    async ({ query, accountExecutive, limit }) => {
       try {
         const { workspace } = await loadHubWorkspace();
-        const q = query.trim().toLowerCase();
-        const max = limit ?? 20;
+        const q = (query || '').trim().toLowerCase();
+        const max = limit ?? 40;
         const matches = workspace.customers
-          .filter((c) => (c.customerName || '').toLowerCase().includes(q))
+          .filter((c) => {
+            const nameOk = !q || (c.customerName || '').toLowerCase().includes(q);
+            const aeOk = !accountExecutive?.trim() || matchesAccountExecutive(c, accountExecutive);
+            return nameOk && aeOk;
+          })
           .slice(0, max)
           .map((c) => ({
             id: c.id,
             customerName: c.customerName,
             salesforceLink: c.salesforceLink || undefined,
             hubReviewUrl: buildAccountReviewUrl({ customerId: c.id }),
-            accountExecutives: (c.accountExecutiveIds || []).length,
+            accountExecutives: accountExecutiveNamesOnCustomer(c),
+            partners: (c.partners || []).map((p) => p.name),
           }));
         return okResult({
-          query,
+          query: query || '',
+          accountExecutive: accountExecutive || '',
           count: matches.length,
           hubOrigin: hubPublicOrigin(),
           customers: matches,
+        });
+      } catch (e) {
+        return errResult(e instanceof Error ? e.message : String(e));
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_internal_contacts',
+    {
+      description:
+        'List Sitecore internal contacts (AEs, SCs, etc.) from the hub directory. Use before assigning an AE. Read-only.',
+      inputSchema: {
+        query: z.string().optional().describe('Partial name, e.g. Fallon or Fallo'),
+        role: z.string().optional().describe('Filter by role, e.g. Account Executive'),
+        limit: z.number().int().min(1).max(100).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ query, role, limit }) => {
+      try {
+        const caller = await resolveCaller();
+        requireRead(caller);
+        const all = await getAllInternalContactsAdmin();
+        const q = (query || '').trim().toLowerCase();
+        const r = (role || '').trim().toLowerCase();
+        const max = limit ?? 50;
+        const contacts = all
+          .filter((c) => {
+            const nameOk = !q || (c.name || '').toLowerCase().includes(q);
+            const roleOk = !r || (c.role || '').toLowerCase().includes(r);
+            return nameOk && roleOk;
+          })
+          .slice(0, max)
+          .map((c) => ({ id: c.id, name: c.name, role: c.role, email: c.email }));
+        return okResult({ query: query || '', role: role || '', count: contacts.length, contacts });
+      } catch (e) {
+        return errResult(e instanceof Error ? e.message : String(e));
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_accounts_for_ae',
+    {
+      description:
+        'List hub accounts whose Account Executive matches the given name (relationships). Read-only.',
+      inputSchema: {
+        accountExecutive: z.string().min(2).describe('AE name, e.g. John Fallon'),
+        limit: z.number().int().min(1).max(80).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ accountExecutive, limit }) => {
+      try {
+        const { workspace } = await loadHubWorkspace();
+        const max = limit ?? 50;
+        const customers = workspace.customers
+          .filter((c) => matchesAccountExecutive(c, accountExecutive))
+          .slice(0, max)
+          .map((c) => ({
+            id: c.id,
+            customerName: c.customerName,
+            hubReviewUrl: buildAccountReviewUrl({ customerId: c.id }),
+            accountExecutives: accountExecutiveNamesOnCustomer(c),
+            partners: (c.partners || []).map((p) => p.name),
+          }));
+        return okResult({
+          accountExecutive,
+          count: customers.length,
+          customers,
         });
       } catch (e) {
         return errResult(e instanceof Error ? e.message : String(e));
@@ -462,6 +559,8 @@ export function registerHubTools(server: McpServer): void {
           customer: {
             id: match.id,
             customerName: match.customerName,
+            accountExecutives: accountExecutiveNamesOnCustomer(match),
+            accountExecutiveIds: accountExecutiveIdsOnCustomer(match),
             salesforceLink: match.salesforceLink,
             website: match.website,
             productIds: match.productIds ?? [],
@@ -747,7 +846,7 @@ export function registerHubTools(server: McpServer): void {
 
   const stakeholderDescriptions = {
     set_account_stakeholders:
-      'Add or update account stakeholders (customer contacts, partner people, Sitecore AE/SC) on the customer record — use this instead of dumping stakeholders into notes. Requires write scope.',
+      'Add or update account stakeholders (customer contacts, partner people, Sitecore AE/SC) on the customer record. Set isAccountExecutive on Sitecore internals to assign the AE. Requires write scope.',
     link_stakeholders_for_account:
       'Alias of set_account_stakeholders — links customerContactIds, internalContactIds, partnerIds, accountExecutiveIds on the account.',
   };
@@ -770,9 +869,14 @@ export function registerHubTools(server: McpServer): void {
     'update_customer_account',
     {
       description:
-        'Patch account-level fields (owned product list via productIds/productLabels, migration, hosting, licence, compelling event, Salesforce link). Replaces the full productIds list when provided. Requires write scope.',
+        'Patch account-level fields including rename (newCustomerName), owned products, migration, hosting, compelling event, Salesforce link. Replaces the full productIds list when provided. Requires write scope.',
       inputSchema: {
-        customerName: z.string().min(1),
+        customerName: z.string().min(1).describe('Current account name (or unique fragment) to find the record'),
+        newCustomerName: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('Rename the account, e.g. ARU → Anglia Ruskin University'),
         existingMigrationOpp: z.string().optional().describe('yes | no'),
         perpetualOrSubscription: z.enum(['Perpetual', 'Subscription', 'Churn']).optional(),
         hostingLocation: z.string().optional(),
@@ -801,8 +905,20 @@ export function registerHubTools(server: McpServer): void {
         requireWrite(caller);
         const match = findCustomerByName(workspace.customers, input.customerName);
         if (!match) return errResult(`Customer not found: ${input.customerName}`);
-        const { customerName: _n, productIds, productLabels, ...rest } = input;
+        const { customerName: _n, newCustomerName, productIds, productLabels, ...rest } = input;
         const patch: Record<string, unknown> = { ...rest };
+        if (newCustomerName?.trim() && newCustomerName.trim() !== match.customerName) {
+          const renamed = newCustomerName.trim();
+          const clash = workspace.customers.find(
+            (c) =>
+              c.id !== match.id &&
+              (c.customerName || '').trim().toLowerCase() === renamed.toLowerCase(),
+          );
+          if (clash) {
+            return errResult(`Another account already uses the name "${renamed}" (${clash.id}).`);
+          }
+          patch.customerName = renamed;
+        }
         if (typeof rest.aboutCompany === 'string') {
           patch.aboutCompanyLastUpdated = new Date();
         }
@@ -819,6 +935,7 @@ export function registerHubTools(server: McpServer): void {
         return okResult({
           updated: true,
           customerId: match.id,
+          customerName: (patch.customerName as string | undefined) ?? match.customerName,
           productIds: patch.productIds ?? match.productIds,
           productsDisplay: (patch.productIds as string[] | undefined)
             ? (patch.productIds as string[]).map((id) => {

@@ -9,6 +9,7 @@ import { getMartechToolColor } from '@/lib/martechToolColors';
 import { formatProductDisplayName } from '@/lib/productDisplay';
 import { customerWebsiteList } from '@/lib/customerWebsites';
 import { partitionCustomerContactsForAccount } from '@/domain/engagement-hub/customerRelations';
+import { accountExecutivesOnCustomer } from '@/domain/engagement-hub/accountExecutives';
 
 interface CustomerGridCardProps {
   customer: Customer;
@@ -25,7 +26,7 @@ function formatContactNameRole(contact: { name: string; role?: string } | undefi
 export function CustomerGridCard({ customer, isSelected, onClick, onEdit }: CustomerGridCardProps) {
   const { accountContacts } = partitionCustomerContactsForAccount(customer);
   const products = customer.products || [];
-  const primaryAe = (customer.accountExecutives?.[0] || customer.internalContacts?.[0] || customer.accountExecutive);
+  const primaryAe = accountExecutivesOnCustomer(customer)[0];
   const aeColor = getAccountExecutiveColor(primaryAe?.name);
   const initials = customer.customerName?.slice(0, 2).toUpperCase() ?? '??';
   const sites = customerWebsiteList(customer);

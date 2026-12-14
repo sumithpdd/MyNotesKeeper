@@ -25,6 +25,7 @@ import { CopyableFieldWithAI } from './ui/CopyableFieldWithAI';
 import { formatCustomerProfileForClipboard } from '@/lib/customerProfileClipboard';
 import { formatCustomerObjectivesBlock } from '@/domain/engagement-hub/customerObjectives';
 import { getAccountExecutiveColor } from '@/lib/accountExecutiveColors';
+import { accountExecutivesOnCustomer } from '@/domain/engagement-hub/accountExecutives';
 import { getMartechToolColor } from '@/lib/martechToolColors';
 import { formatProductDisplayName } from '@/lib/productDisplay';
 import { customerWebsiteList } from '@/lib/customerWebsites';
@@ -414,18 +415,14 @@ export function CustomerManagement({
                     );
                   })()}
                   {(() => {
-                    const contacts = selectedCustomerData?.accountExecutives?.length
-                      ? selectedCustomerData.accountExecutives
-                      : selectedCustomerData?.internalContacts?.length
-                        ? selectedCustomerData.internalContacts
-                        : selectedCustomerData?.accountExecutive
-                          ? [selectedCustomerData.accountExecutive]
-                          : [];
+                    const contacts = selectedCustomerData
+                      ? accountExecutivesOnCustomer(selectedCustomerData)
+                      : [];
                     const primary = contacts[0];
                     if (!primary) return null;
                     return (
                       <div>
-                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Representative</p>
+                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Account Executive</p>
                         <div className="flex items-center gap-3 p-3 bg-white rounded-lg border border-gray-100">
                           <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-sm font-bold">
                             {primary.name?.slice(0, 2).toUpperCase() || '?'}

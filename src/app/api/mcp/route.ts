@@ -47,11 +47,18 @@ function withCors(req: Request, res: Response): Response {
 }
 
 function jsonError(req: Request, status: number, message: string): Response {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'MCP-Protocol-Version': '2025-03-26',
+  };
+  if (status === 401) {
+    headers['WWW-Authenticate'] = 'Bearer realm="Customer Engagement Hub", error="invalid_token"';
+  }
   return withCors(
     req,
     new Response(JSON.stringify({ error: message }), {
       status,
-      headers: { 'Content-Type': 'application/json' },
+      headers,
     }),
   );
 }

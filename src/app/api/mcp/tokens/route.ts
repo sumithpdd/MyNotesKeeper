@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       ...minted,
-      warning: 'Copy the token now — it will not be shown again.',
+      warning: 'Copy the token now. You can also click it under Your tokens to show it again.',
     });
   } catch (e) {
     console.error('POST /api/mcp/tokens', e);

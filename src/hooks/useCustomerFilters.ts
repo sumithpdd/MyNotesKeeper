@@ -1,5 +1,9 @@
 import { useState, useMemo } from 'react';
 import { Customer, Product, Partner, InternalContact } from '@/types';
+import {
+  accountExecutiveIdsOnCustomer,
+  accountExecutivesOnCustomer,
+} from '@/domain/engagement-hub/accountExecutives';
 
 export interface CustomerFilters {
   year: string;
@@ -46,9 +50,8 @@ export function useCustomerFilters(customers: Customer[]) {
       // Partners
       (customer.partners ?? []).forEach(p => partnersMap.set(p.id, p));
       
-      // Account Executives
-      (customer.accountExecutives || (customer.accountExecutive ? [customer.accountExecutive] : [])).forEach(ae => {
-        if (ae) accountExecsMap.set(ae.id, ae);
+      accountExecutivesOnCustomer(customer).forEach((ae) => {
+        if (ae?.id) accountExecsMap.set(ae.id, ae);
       });
     });
     
@@ -148,9 +151,9 @@ export function useCustomerFilters(customers: Customer[]) {
     
     // Account Executive filter
     if (selectedAccountExecs.length > 0) {
-      filtered = filtered.filter(customer => {
-        const aes = customer.accountExecutives || (customer.accountExecutive ? [customer.accountExecutive] : []);
-        return aes.some(ae => ae && selectedAccountExecs.includes(ae.id));
+      filtered = filtered.filter((customer) => {
+        const ids = accountExecutiveIdsOnCustomer(customer);
+        return selectedAccountExecs.some((id) => ids.includes(id));
       });
     }
     

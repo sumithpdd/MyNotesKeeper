@@ -2,11 +2,12 @@
  * Opaque MCP access tokens (Admin SDK only).
  * Collection: mcpAccessTokens/{id} — client deny in firestore.rules.
  *
- * Plaintext shown once at mint; only sha256 hash stored.
+ * sha256 hash is used for lookup. AES-GCM wrapped secret is stored so the
+ * signed-in owner can reveal it again from /mcp (click to show).
  */
 
 import 'server-only';
-import { createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { DocumentData } from 'firebase-admin/firestore';
 import { requireAdminFirestore } from '@/lib/server/adminFirestore';
@@ -27,6 +28,8 @@ export type McpAccessTokenRecord = {
   revoked: boolean;
   revokedAt?: string;
   lastUsedAt?: string;
+  /** True when the secret can be revealed to the owner (wrapped at mint). */
+  canReveal: boolean;
 };
 
 export type MintedMcpToken = {
@@ -40,6 +43,42 @@ export type MintedMcpToken = {
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+function wrapKey(): Buffer | null {
+  const secret =
+    process.env.MCP_TOKEN_WRAP_KEY?.trim() ||
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() ||
+    '';
+  if (!secret) return null;
+  return createHash('sha256').update(secret, 'utf8').digest();
+}
+
+function wrapToken(token: string): string | null {
+  const key = wrapKey();
+  if (!key) return null;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, enc]).toString('base64url');
+}
+
+function unwrapToken(wrapped: string): string | null {
+  const key = wrapKey();
+  if (!key || !wrapped) return null;
+  try {
+    const buf = Buffer.from(wrapped, 'base64url');
+    if (buf.length < 29) return null;
+    const iv = buf.subarray(0, 12);
+    const tag = buf.subarray(12, 28);
+    const enc = buf.subarray(28);
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
 }
 
 function newSecretToken(): string {
@@ -77,6 +116,7 @@ export function serializeTokenMeta(
     revoked: data.revoked === true,
     revokedAt: toIso(data.revokedAt),
     lastUsedAt: toIso(data.lastUsedAt),
+    canReveal: typeof data.tokenWrapped === 'string' && data.tokenWrapped.length > 0,
   };
 }
 
@@ -95,7 +135,7 @@ export async function mintMcpAccessToken(opts: {
   ttlHours?: number;
 }): Promise<MintedMcpToken> {
   const scopes = normalizeScopes(opts.scopes);
-  const ttlHours = Math.min(Math.max(opts.ttlHours ?? 24 * 30, 1), 24 * 90);
+  const ttlHours = Math.min(Math.max(opts.ttlHours ?? 24 * 90, 1), 24 * 90);
   const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000);
   const token = newSecretToken();
   const tokenHash = hashToken(token);
@@ -103,8 +143,10 @@ export async function mintMcpAccessToken(opts: {
   const ref = db.collection(MCP_ACCESS_TOKENS_COLLECTION).doc();
   const label = (opts.label || 'mcp').trim().slice(0, 80);
 
+  const tokenWrapped = wrapToken(token);
   await ref.set({
     tokenHash,
+    ...(tokenWrapped ? { tokenWrapped } : {}),
     uid: opts.uid,
     email: opts.email ?? null,
     scopes,
@@ -155,6 +197,32 @@ export async function listMcpAccessTokensForUid(
     .map((d) => serializeTokenMeta(d.id, d.data()))
     .filter((t) => (opts?.includeRevoked ? true : !t.revoked))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+}
+
+export async function revealMcpAccessToken(
+  tokenId: string,
+  uid: string,
+): Promise<{ token: string; expired: boolean; expiresAt: string } | null> {
+  const db = requireAdminFirestore();
+  const snap = await db.collection(MCP_ACCESS_TOKENS_COLLECTION).doc(tokenId).get();
+  if (!snap.exists) return null;
+  const data = snap.data()!;
+  if (data.uid !== uid) {
+    throw new Error('Forbidden');
+  }
+  if (data.revoked === true) {
+    throw new Error('MCP access token has been revoked');
+  }
+  const wrapped = typeof data.tokenWrapped === 'string' ? data.tokenWrapped : '';
+  const token = unwrapToken(wrapped);
+  if (!token) {
+    throw new Error(
+      'This token was created before secrets could be shown again. Revoke it and create a new one, then click the row to copy.',
+    );
+  }
+  const expiresAt = toIso(data.expiresAt) || '';
+  const expired = expiresAt ? new Date(expiresAt).getTime() < Date.now() : false;
+  return { token, expired, expiresAt };
 }
 
 export async function resolveMcpAccessToken(rawToken: string): Promise<{

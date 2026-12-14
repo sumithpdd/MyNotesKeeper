@@ -11,6 +11,7 @@ import { getMartechToolColor } from '@/lib/martechToolColors';
 import { formatProductDisplayName } from '@/lib/productDisplay';
 import { customerWebsiteList } from '@/lib/customerWebsites';
 import { partitionCustomerContactsForAccount } from '@/domain/engagement-hub/customerRelations';
+import { accountExecutivesOnCustomer } from '@/domain/engagement-hub/accountExecutives';
 
 interface CustomerTableViewProps {
   customers: Customer[];
@@ -66,7 +67,7 @@ export function CustomerTableView({
             <tr>
               <th className="px-3 py-3.5 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Customer</th>
               <th className="px-3 py-3.5 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Website</th>
-              <th className="px-3 py-3.5 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Representative</th>
+              <th className="px-3 py-3.5 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Account Executive</th>
               <th className="px-3 py-3.5 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Products</th>
               <th className="px-3 py-3.5 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Martech</th>
               <th className="px-3 py-3.5 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">License</th>
@@ -82,13 +83,7 @@ export function CustomerTableView({
           </thead>
           <tbody className="bg-white divide-y divide-gray-100">
             {customers.map((customer) => {
-              const contacts = customer.accountExecutives?.length
-                ? customer.accountExecutives
-                : customer.internalContacts?.length
-                  ? customer.internalContacts
-                  : customer.accountExecutive
-                    ? [customer.accountExecutive]
-                    : [];
+              const contacts = accountExecutivesOnCustomer(customer);
               const primaryContact = contacts[0];
               const sites = customerWebsiteList(customer);
               const hasProducts = (customer.products?.length ?? 0) > 0;
